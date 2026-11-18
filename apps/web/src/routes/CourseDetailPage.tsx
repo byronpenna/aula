@@ -55,6 +55,7 @@ import { LinkPreviewModal } from "../components/LinkPreviewModal";
 import { MessageThread } from "../components/MessageThread";
 import { CoursePostsSection } from "../components/CoursePostsSection";
 import { CourseGradesSection } from "../components/CourseGradesSection";
+import { EvaluationsSection } from "../components/EvaluationsSection";
 import { useAuth } from "../context/AuthContext";
 
 // pdf.js pesa bastante (visor + worker); se carga bajo demanda recién al abrir
@@ -63,13 +64,21 @@ const PdfPreviewModal = lazy(() =>
   import("../components/PdfPreviewModal").then((m) => ({ default: m.PdfPreviewModal })),
 );
 
-type TabKey = "tareas" | "recursos" | "calendario" | "posts" | "mensajes" | "notas";
+type TabKey =
+  | "tareas"
+  | "recursos"
+  | "calendario"
+  | "posts"
+  | "mensajes"
+  | "evaluaciones"
+  | "notas";
 const TABS: { key: TabKey; label: string }[] = [
   { key: "tareas", label: "Tareas" },
   { key: "recursos", label: "Recursos" },
   { key: "calendario", label: "Calendario" },
   { key: "posts", label: "Posts" },
   { key: "mensajes", label: "Mensajes del grupo" },
+  { key: "evaluaciones", label: "Evaluaciones" },
   { key: "notas", label: "Notas" },
 ];
 
@@ -185,6 +194,10 @@ export function CourseDetailPage() {
           queryScope={["course-messages", activeSchoolId, courseId, me.id]}
           canSend={isStaff || currentRoles.includes("student")}
         />
+      )}
+
+      {tab === "evaluaciones" && courseId && (
+        <EvaluationsSection courseId={courseId} isStaff={isStaff} />
       )}
 
       {tab === "notas" && courseId && <CourseGradesSection courseId={courseId} />}

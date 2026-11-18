@@ -1,0 +1,126 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from app.modules.evaluations.models import Evaluation, EvaluationGrade
+from app.modules.grading.models import CriterionGrade, Rubric, RubricCriterion
+from app.modules.identity.models import StudentProfile
+from app.modules.learning.models import Assignment, Submission
+from tests import factories as f
+
+
+def test_school_report_only_includes_published_grades_and_eligible_tasks(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Colegio {unique_suffix}")
+    other_school = f.create_school(db_session, f"Otro colegio {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    course = structure["course"]
+    admin = f.create_user(db_session, display_name="Admin", cognito_sub=f"a-{unique_suffix}")
+    learner = f.create_user(db_session, display_name="Alumna", cognito_sub=f"s-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=admin, role_codes=["coordinator"])
+    f.add_membership(db_session, school=other_school, user=admin, role_codes=["school_admin"])
+    f.add_membership(db_session, school=school, user=learner, role_codes=["student"])
+    profile = f.enroll_student(
+        db_session, school=school, structure=structure, student_user=learner, student_number="1"
+    )["profile"]
+
+    legacy = StudentProfile(school_id=school.id, student_number="2")
+    db_session.add(legacy)
+
+    rubric = Rubric(
+        school_id=school.id,
+        subject_grade_level_id=structure["subject_grade_level"].id,
+        grading_period_id=structure["grading_period"].id,
+    )
+    db_session.add(rubric)
+    db_session.flush()
+    criterion = RubricCriterion(
+        school_id=school.id, rubric_id=rubric.id, name="Práctica", max_points=Decimal("20")
+    )
+    evaluation = Evaluation(
+        school_id=school.id,
+        course_id=course.id,
+        title="Examen",
+        status="published",
+        created_by_user_id=admin.id,
+    )
+    db_session.add_all([criterion, evaluation])
+    db_session.flush()
+    db_session.add_all(
+        [
+            CriterionGrade(
+                school_id=school.id,
+                course_id=course.id,
+                student_id=profile.id,
+                rubric_criterion_id=criterion.id,
+                score=Decimal("16"),
+                status="published",
+                recorded_by_user_id=admin.id,
+            ),
+            EvaluationGrade(
+                school_id=school.id,
+                course_id=course.id,
+                student_id=profile.id,
+                evaluation_id=evaluation.id,
+                score=Decimal("8"),
+                status="draft",
+                recorded_by_user_id=admin.id,
+            ),
+        ]
+    )
+    due = datetime(2026, 2, 10, tzinfo=UTC)
+    tasks = [
+        Assignment(
+            school_id=school.id, course_id=course.id, title=name, due_at=deadline, status=status
+        )
+        for name, deadline, status in [
+            ("Enviada", due, "published"),
+            ("Sin entregar", due, "published"),
+            ("Borrador", due, "draft"),
+            ("Antes de matrícula", datetime(2026, 1, 10, tzinfo=UTC), "published"),
+        ]
+    ]
+    db_session.add_all(tasks)
+    db_session.flush()
+    db_session.add(
+        Submission(
+            school_id=school.id,
+            assignment_id=tasks[0].id,
+            student_id=profile.id,
+            status="submitted",
+            submitted_at=due,
+        )
+    )
+    db_session.commit()
+
+    url = f"/api/v1/reports/students/{profile.id}/academic"
+    params = {"from_date": "2026-01-01", "through_date": "2026-02-28"}
+    headers = f.auth_headers(admin, school_id=school.id)
+    directory = client.get("/api/v1/reports/students", headers=headers)
+    assert directory.json() == [
+        {"id": str(profile.id), "display_name": "Alumna", "student_number": "1"},
+        {"id": str(legacy.id), "display_name": None, "student_number": "2"},
+    ]
+    response = client.get(url, params=params, headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert [(grade["item"], grade["score"], grade["max_score"]) for grade in data["grades"]] == [
+        ("Práctica", "16.00", "20.00")
+    ]
+    assert {row["title"]: row["status"] for row in data["deliveries"]} == {
+        "Enviada": "on_time",
+        "Sin entregar": "overdue",
+    }
+    assert (
+        client.get(
+            url, params=params, headers=f.auth_headers(learner, school_id=school.id)
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            url, params=params, headers=f.auth_headers(admin, school_id=other_school.id)
+        ).status_code
+        == 404
+    )

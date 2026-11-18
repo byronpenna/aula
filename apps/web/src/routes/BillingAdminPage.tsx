@@ -22,14 +22,20 @@ const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 
 const smallBtn =
   "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
 
-// `day` tope en 28 (sección nueva): válido en cualquier mes, incluido febrero —
-// evita que "30 de febrero" se desborde a marzo.
-function addMonths(startMonth: string, offset: number, day: number): string {
-  const [year, month] = startMonth.split("-").map(Number);
+function daysInMonth(year: number, month: number): number {
+  return new Date(year, month, 0).getDate();
+}
+
+// El día de la primera cuota se conserva mes a mes, salvo que el mes destino
+// tenga menos días (ej. 31 de enero -> 28/29 de febrero) — evita que se
+// desborde al mes siguiente.
+function addMonths(startDate: string, offset: number): string {
+  const [year, month, day] = startDate.split("-").map(Number);
   const totalMonths = (month - 1) + offset;
   const resultYear = year + Math.floor(totalMonths / 12);
   const resultMonth = (totalMonths % 12) + 1;
-  return `${resultYear}-${String(resultMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const clampedDay = Math.min(day, daysInMonth(resultYear, resultMonth));
+  return `${resultYear}-${String(resultMonth).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
 }
 
 // Mismo cálculo que billing/service.py::_split_amount, solo para previsualizar
@@ -233,6 +239,7 @@ function PaymentPlansSection({ yearId }: { yearId: string }) {
                 })
               }
               onInstallmentsSaved={invalidate}
+              onDeleted={invalidate}
             />
           ))}
         </div>
@@ -247,16 +254,18 @@ function PlanCard({
   installments,
   onArchiveToggle,
   onInstallmentsSaved,
+  onDeleted,
 }: {
   plan: PaymentPlan;
   installments: PaymentPlanInstallment[];
   onArchiveToggle: () => void;
   onInstallmentsSaved: () => void;
+  onDeleted: () => void;
 }) {
   const [isEditingMonths, setIsEditingMonths] = useState(false);
-  const [startMonth, setStartMonth] = useState("");
+  const [firstDueDate, setFirstDueDate] = useState("");
   const [count, setCount] = useState(10);
-  const [dueDay, setDueDay] = useState(5);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const setInstallmentsMutation = useMutation({
     mutationFn: async (dueDates: string[]) =>
@@ -268,7 +277,15 @@ function PlanCard({
     },
   });
 
-  const preview = startMonth && count > 0 ? previewSplit(Number(plan.total_amount), count) : [];
+  const deleteMutation = useMutation({
+    mutationFn: async () => (await apiClient.delete(`/payment-plans/${plan.id}`)).data,
+    onSuccess: () => {
+      setConfirmingDelete(false);
+      onDeleted();
+    },
+  });
+
+  const preview = firstDueDate && count > 0 ? previewSplit(Number(plan.total_amount), count) : [];
 
   return (
     <div className="rounded-lg border border-brand-50 p-3">
@@ -296,27 +313,52 @@ function PlanCard({
             {plan.status === "archived" ? "Reactivar" : "Archivar"}
           </button>
           <StatusBadge status={plan.status} />
+          {confirmingDelete ? (
+            <>
+              <span className="text-xs text-slate-600">¿Eliminar este plan?</span>
+              <button
+                type="button"
+                onClick={() => deleteMutation.mutate()}
+                disabled={deleteMutation.isPending}
+                className="focus-ring rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                Sí, eliminar
+              </button>
+              <button type="button" className={smallBtn} onClick={() => setConfirmingDelete(false)}>
+                Cancelar
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              className="focus-ring rounded-md border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+            >
+              Eliminar plan
+            </button>
+          )}
         </div>
       </div>
+      {deleteMutation.isError && <ErrorState error={deleteMutation.error} />}
 
       {isEditingMonths && (
         <form
           className="mt-3 flex flex-wrap items-end gap-2 rounded-md bg-slate-50 p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!startMonth || count < 1 || dueDay < 1) return;
-            const dueDates = Array.from({ length: count }, (_, i) =>
-              addMonths(startMonth, i, dueDay),
-            );
+            if (!firstDueDate || count < 1) return;
+            const dueDates = Array.from({ length: count }, (_, i) => addMonths(firstDueDate, i));
             setInstallmentsMutation.mutate(dueDates);
           }}
         >
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Mes de inicio</label>
+            <label className="mb-1 block text-xs font-medium text-slate-600">
+              Fecha de la primera cuota
+            </label>
             <input
-              type="month"
-              value={startMonth}
-              onChange={(e) => setStartMonth(e.target.value)}
+              type="date"
+              value={firstDueDate}
+              onChange={(e) => setFirstDueDate(e.target.value)}
               className={inputClass}
             />
           </div>
@@ -331,20 +373,6 @@ function PlanCard({
               value={count}
               onChange={(e) => setCount(Number(e.target.value))}
               className={`${inputClass} w-24`}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">
-              Día de pago
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={28}
-              value={dueDay}
-              onChange={(e) => setDueDay(Number(e.target.value))}
-              className={`${inputClass} w-20`}
-              title="Día del mes en que vence cada cuota (máx. 28, válido en todos los meses)"
             />
           </div>
           <button
@@ -394,6 +422,7 @@ function EnrolledStudentsSection({ yearId }: { yearId: string }) {
 
   const [assigningStudentId, setAssigningStudentId] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [confirmingUnassignId, setConfirmingUnassignId] = useState<string | null>(null);
 
   const assignMutation = useMutation({
     mutationFn: async ({ studentId, planId }: { studentId: string; planId: string }) =>
@@ -406,6 +435,16 @@ function EnrolledStudentsSection({ yearId }: { yearId: string }) {
       queryClient.invalidateQueries({ queryKey });
       setAssigningStudentId(null);
       setSelectedPlanId("");
+    },
+  });
+
+  const unassignMutation = useMutation({
+    mutationFn: async (studentId: string) =>
+      (await apiClient.delete(`/academic-years/${yearId}/students/${studentId}/payment-plan`))
+        .data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      setConfirmingUnassignId(null);
     },
   });
 
@@ -477,17 +516,50 @@ function EnrolledStudentsSection({ yearId }: { yearId: string }) {
                         Cancelar
                       </button>
                     </form>
+                  ) : confirmingUnassignId === student.id ? (
+                    <>
+                      <span className="text-xs text-slate-600">¿Quitar el plan?</span>
+                      <button
+                        type="button"
+                        onClick={() => unassignMutation.mutate(student.id)}
+                        disabled={unassignMutation.isPending}
+                        className="focus-ring rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                      >
+                        Sí, quitar
+                      </button>
+                      <button
+                        type="button"
+                        className={smallBtn}
+                        onClick={() => setConfirmingUnassignId(null)}
+                      >
+                        Cancelar
+                      </button>
+                    </>
                   ) : (
-                    <button
-                      type="button"
-                      className={smallBtn}
-                      onClick={() => setAssigningStudentId(student.id)}
-                    >
-                      {student.has_payment_plan ? "Cambiar plan" : "Asignar plan"}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className={smallBtn}
+                        onClick={() => setAssigningStudentId(student.id)}
+                      >
+                        {student.has_payment_plan ? "Cambiar plan" : "Asignar plan"}
+                      </button>
+                      {student.has_payment_plan && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingUnassignId(student.id)}
+                          className="focus-ring rounded-md border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+                        >
+                          Quitar plan
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
+              {unassignMutation.isError && unassignMutation.variables === student.id && (
+                <ErrorState error={unassignMutation.error} />
+              )}
             </li>
           ))}
         </ul>

@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "../lib/apiClient";
-import type { Permissions } from "../lib/types";
+import { useAuth } from "../context/AuthContext";
+import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 
 // Shell de administración (01-DISENO-Y-BRANDING.md §4 "Sidebar"): vive DENTRO del
 // <Outlet/> de AppShell, no repite header/autenticación. Cada sección solo aparece
@@ -18,6 +17,10 @@ interface NavSection {
 
 const NAV_SECTIONS: NavSection[] = [
   { items: [{ to: "/admin", label: "Inicio", end: true }] },
+  {
+    requiresPermission: "report:read",
+    items: [{ to: "/admin/reports", label: "Reportería", end: false }],
+  },
   {
     title: "Academia",
     requiresPermission: "academics:manage",
@@ -58,14 +61,17 @@ const NAV_SECTIONS: NavSection[] = [
 
 export function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { data: permissions } = useQuery<Permissions>({
-    queryKey: ["me", "permissions"],
-    queryFn: async () => (await apiClient.get("/me/permissions")).data,
-  });
+  const { activeSchoolId, me } = useAuth();
+  const { data: permissions } = useSchoolPermissions();
 
+  const roles = me?.memberships.find((membership) => membership.school_id === activeSchoolId)?.roles ?? [];
+  const canViewSchoolReports = roles.includes("school_admin") || roles.includes("coordinator");
   const sections = NAV_SECTIONS.filter(
     (section) =>
-      !section.requiresPermission || permissions?.permissions.includes(section.requiresPermission),
+      !section.requiresPermission ||
+      (permissions?.permissions.includes(section.requiresPermission) &&
+        (section.requiresPermission !== "report:read" ||
+          canViewSchoolReports)),
   );
 
   return (

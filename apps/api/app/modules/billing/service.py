@@ -154,6 +154,72 @@ def set_plan_status(
     return plan
 
 
+def delete_payment_plan(
+    db: Session, current: CurrentMembership, plan_id: uuid.UUID, request_id: str | None
+) -> None:
+    """Igual patrón que grading_service.delete_rubric: borrar un plan de pago es
+    irreversible, así que se bloquea en cuanto algún alumno lo tuvo o lo tiene
+    asignado (cualquier estado, no solo "active" — una asignación cancelada sigue
+    referenciando el plan). Archivarlo es la alternativa cuando ya tuvo uso."""
+    plan = _require_plan(db, current.school_id, plan_id)
+    if billing_repo.has_any_assignment_for_plan(db, current.school_id, plan.id):
+        raise UnprocessableError(
+            "No se puede eliminar: ya hay alumnos con este plan asignado. "
+            "Archívalo en vez de eliminarlo."
+        )
+    for installment in billing_repo.list_plan_installments(db, plan.id):
+        db.delete(installment)
+    db.flush()
+    db.delete(plan)
+    identity_service.record_audit_event(
+        db,
+        school_id=current.school_id,
+        actor_id=current.membership.user_id,
+        action="payment_plan.delete",
+        target_type="payment_plan",
+        target_id=str(plan.id),
+        request_id=request_id,
+    )
+    db.commit()
+
+
+def unassign_plan_from_student(
+    db: Session,
+    current: CurrentMembership,
+    academic_year_id: uuid.UUID,
+    student_id: uuid.UUID,
+    request_id: str | None,
+) -> None:
+    """Quitar el plan asignado a un alumno (sección nueva): se bloquea si ya hay
+    algún pago registrado contra alguna de sus mensualidades — ese es historial de
+    dinero real que no se puede perder al desasignar."""
+    _require_academic_year(db, current.school_id, academic_year_id)
+    assignment = billing_repo.get_active_student_payment_plan(
+        db, current.school_id, student_id, academic_year_id
+    )
+    if assignment is None:
+        raise NotFoundError("El alumno no tiene un plan de pago asignado en este año académico.")
+    if billing_repo.has_any_payment_for_assignment(db, current.school_id, assignment.id):
+        raise UnprocessableError(
+            "No se puede quitar: ya hay pagos registrados en este plan. "
+            "Anula los pagos antes de quitarlo."
+        )
+    for installment in billing_repo.list_student_installments(db, assignment.id):
+        db.delete(installment)
+    db.flush()
+    db.delete(assignment)
+    identity_service.record_audit_event(
+        db,
+        school_id=current.school_id,
+        actor_id=current.membership.user_id,
+        action="student_payment_plan.unassign",
+        target_type="student_payment_plan",
+        target_id=str(assignment.id),
+        request_id=request_id,
+    )
+    db.commit()
+
+
 def list_payment_plans_with_installments(
     db: Session, current: CurrentMembership, academic_year_id: uuid.UUID
 ) -> list[tuple[PaymentPlan, list[PaymentPlanInstallment]]]:

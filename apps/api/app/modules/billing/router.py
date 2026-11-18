@@ -121,6 +121,16 @@ def update_payment_plan(
     )
 
 
+@router.delete("/payment-plans/{plan_id}", status_code=204, response_model=None)
+def delete_payment_plan(
+    plan_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(BILLING_MANAGE)),
+) -> None:
+    billing_service.delete_payment_plan(db, current, plan_id, request.state.request_id)
+
+
 @router.post("/payment-plans/{plan_id}/archive", response_model=PaymentPlanOut)
 def archive_payment_plan(
     plan_id: uuid.UUID,
@@ -202,6 +212,23 @@ def get_student_payment_plan(
         return None
     assignment, plan, installments = result
     return _student_payment_plan_out(db, current.school_id, assignment, plan, installments)
+
+
+@router.delete(
+    "/academic-years/{academic_year_id}/students/{student_id}/payment-plan",
+    status_code=204,
+    response_model=None,
+)
+def unassign_payment_plan(
+    academic_year_id: uuid.UUID,
+    student_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(BILLING_MANAGE)),
+) -> None:
+    billing_service.unassign_plan_from_student(
+        db, current, academic_year_id, student_id, request.state.request_id
+    )
 
 
 @router.get(

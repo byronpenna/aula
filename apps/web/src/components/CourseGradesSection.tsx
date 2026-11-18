@@ -36,13 +36,13 @@ export function pickDefaultPeriodId(periods: GradingPeriod[]): string {
 // sigue almacenando y validando puntos reales (0..max_points, ver
 // app/modules/grading/service.py::record_criterion_grade) — la conversión
 // vive solo acá, en la capa de captura/consulta.
-function round2(n: number): number {
+export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-function pointsToNota(points: number, maxPoints: number): number {
+export function pointsToNota(points: number, maxPoints: number): number {
   return maxPoints === 0 ? 0 : round2((points / maxPoints) * 10);
 }
-function notaToPoints(nota: number, maxPoints: number): number {
+export function notaToPoints(nota: number, maxPoints: number): number {
   return round2((nota / 10) * maxPoints);
 }
 

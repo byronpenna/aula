@@ -1,3 +1,4 @@
+import { useStudentActivity } from "../lib/useStudentActivity";
 import { useEffect, useRef, useState } from "react";
 // epubjs no publica tipos propios (ver src/types/epubjs.d.ts); el shim lo deja
 // como `any`, así que el tipado de lo que realmente se usa vive aquí.
@@ -78,7 +79,9 @@ export function BookEpubReader({ bookId, data, showAnnotations }: Props) {
   const appliedAnnotationsRef = useRef<Set<string>>(new Set());
 
   const [isReady, setIsReady] = useState(false);
+  const [readingLocation, setReadingLocation] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  useStudentActivity(isReady && !loadError, bookId, readingLocation);
   const [fontPercent, setFontPercent] = useState(100);
   const [pendingSelection, setPendingSelection] = useState<{ cfiRange: string; text: string } | null>(null);
   const [openAnnotation, setOpenAnnotation] = useState<BookAnnotation | null>(null);
@@ -111,7 +114,10 @@ export function BookEpubReader({ bookId, data, showAnnotations }: Props) {
     });
     rendition.on("relocated", (location) => {
       const cfi = location?.start?.cfi;
-      if (cfi) setReadingProgress(bookId, cfi);
+      if (!cancelled && cfi) {
+        setReadingProgress(bookId, cfi);
+        setReadingLocation(cfi);
+      }
     });
     rendition.on("selected", (cfiRange, contents) => {
       const text = contents.window.getSelection()?.toString().trim() ?? "";

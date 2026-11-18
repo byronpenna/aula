@@ -75,8 +75,9 @@ export function AcademicsAdminPage() {
       <div>
         <h1 className="font-display text-2xl font-bold text-brand-900">Academia</h1>
         <p className="text-sm text-brand-700">
-          Gestiona años académicos, períodos, grados (y sus materias), materias, secciones,
-          cursos e inscripciones.
+          Gestiona años académicos, períodos, grados, materias, secciones, cursos e
+          inscripciones. La rúbrica de evaluación de cada materia se vincula y configura por
+          grado, en la pestaña "Grados".
         </p>
       </div>
 
@@ -874,7 +875,7 @@ function GradeRow({
         </td>
         <td className={`${td} space-x-2 whitespace-nowrap`}>
           <button type="button" onClick={onToggleExpanded} className={rowActionBtn}>
-            {expanded ? "Cerrar" : "Materias"}
+            {expanded ? "Cerrar" : "Materias y rúbricas"}
           </button>
           <button
             type="button"
@@ -1725,6 +1726,10 @@ function SubjectsSection() {
 
   return (
     <Card title="Materias">
+      <p className="mb-3 text-xs text-slate-500">
+        Este es el catálogo general del colegio (código y nombre). Para vincular una materia a
+        un grado y configurar su rúbrica de evaluación, ve a la pestaña "Grados".
+      </p>
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
         className="grid gap-3 sm:grid-cols-4"

@@ -87,3 +87,29 @@ def get_payment_transaction(
 def count_payments_for_transaction(db: Session, transaction_id: uuid.UUID) -> int:
     stmt = select(Payment).where(Payment.payment_transaction_id == transaction_id)
     return len(db.execute(stmt).scalars().all())
+
+
+def has_any_assignment_for_plan(db: Session, school_id: uuid.UUID, plan_id: uuid.UUID) -> bool:
+    """Cualquier StudentPaymentPlan (activo o cancelado): una fila cancelada sigue
+    teniendo un FK vivo a payment_plan_id, así que igual bloquea el DELETE."""
+    stmt = (
+        select(StudentPaymentPlan.id)
+        .where(StudentPaymentPlan.school_id == school_id, StudentPaymentPlan.payment_plan_id == plan_id)
+        .limit(1)
+    )
+    return db.execute(stmt).scalar_one_or_none() is not None
+
+
+def has_any_payment_for_assignment(
+    db: Session, school_id: uuid.UUID, student_payment_plan_id: uuid.UUID
+) -> bool:
+    stmt = (
+        select(Payment.id)
+        .join(StudentInstallment, StudentInstallment.id == Payment.student_installment_id)
+        .where(
+            Payment.school_id == school_id,
+            StudentInstallment.student_payment_plan_id == student_payment_plan_id,
+        )
+        .limit(1)
+    )
+    return db.execute(stmt).scalar_one_or_none() is not None

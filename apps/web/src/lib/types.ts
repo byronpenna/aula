@@ -196,6 +196,83 @@ export interface CriterionGrade {
   recorded_by_user_id: string;
 }
 
+// Evaluación "estilo examen" (sección nueva): si una evaluación tiene
+// preguntas, el alumno la presenta en línea (ver EvaluationAttempt/Answer más
+// abajo) y se autocalifica (opción única/múltiple/verdadero-falso) o queda
+// pendiente de revisión manual (respuesta abierta). El alumno/tutor nunca ve
+// `is_correct`, ni antes ni después de presentar el examen.
+export type EvaluationQuestionKind =
+  | "single_choice"
+  | "multiple_choice"
+  | "true_false"
+  | "short_answer";
+
+export interface EvaluationQuestionOption {
+  id: string;
+  question_id: string;
+  label: string;
+  is_correct: boolean;
+  sort_order: number;
+}
+
+export interface EvaluationQuestion {
+  id: string;
+  evaluation_id: string;
+  kind: EvaluationQuestionKind;
+  prompt: string;
+  points: string;
+  sort_order: number;
+  status: string;
+  options: EvaluationQuestionOption[];
+}
+
+export interface EvaluationAnswer {
+  id: string;
+  attempt_id: string;
+  question_id: string;
+  answer_text: string | null;
+  points_awarded: string | null;
+  option_ids: string[];
+}
+
+export interface EvaluationAttempt {
+  id: string;
+  evaluation_id: string;
+  student_id: string;
+  status: "in_progress" | "submitted" | "graded";
+  submitted_at: string | null;
+  graded_at: string | null;
+  score: string | null;
+}
+
+export interface EvaluationAttemptDetail {
+  attempt: EvaluationAttempt;
+  answers: EvaluationAnswer[];
+}
+
+export interface Evaluation {
+  id: string;
+  course_id: string;
+  title: string;
+  description: string | null;
+  event_date: string | null;
+  is_graded: boolean;
+  status: "draft" | "published";
+  grading_period_id: string | null;
+  rubric_criterion_id: string | null;
+  created_by_user_id: string;
+}
+
+export interface EvaluationGrade {
+  id: string;
+  evaluation_id: string;
+  course_id: string;
+  student_id: string;
+  score: string;
+  status: string;
+  recorded_by_user_id: string;
+}
+
 export interface Section {
   id: string;
   academic_year_id: string;

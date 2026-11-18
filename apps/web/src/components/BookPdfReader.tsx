@@ -1,3 +1,4 @@
+import { useStudentActivity } from "../lib/useStudentActivity";
 import { useEffect, useRef, useState } from "react";
 import { getDocument, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import "../lib/pdfWorker";
@@ -87,6 +88,7 @@ export function BookPdfReader({ bookId, data, showAnnotations }: Props) {
   const [zoom, setZoom] = useState(1);
 
   const annotations = useBookAnnotations(bookId);
+  useStudentActivity(Boolean(pdfDoc && !loadError && unscaledPageWidth), bookId, pageNumber);
 
   useEffect(() => {
     let cancelled = false;

@@ -284,3 +284,197 @@ def test_update_total_amount_recomputes_existing_installments(db_session, client
     amounts = [Decimal(i["amount"]) for i in plan["installments"]]
     assert sum(amounts) == Decimal("600.00")
     assert len(amounts) == 3
+
+
+def test_delete_payment_plan_allowed_before_assignment_blocked_after(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    admin = f.create_user(db_session, display_name="Admin", cognito_sub=f"a-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=admin, role_codes=["school_admin"])
+    student_user = f.create_user(db_session, display_name="Alumno", cognito_sub=f"s-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=student_user, role_codes=["student"])
+    enrolled = f.enroll_student(
+        db_session,
+        school=school,
+        structure=structure,
+        student_user=student_user,
+        student_number=f"N-{unique_suffix}",
+    )
+    db_session.commit()
+
+    headers = f.auth_headers(admin, school_id=school.id)
+    year_id = structure["year"].id
+    student_id = enrolled["profile"].id
+
+    plan_id = client.post(
+        f"/api/v1/academic-years/{year_id}/payment-plans",
+        headers=headers,
+        json={"name": "Plan sin uso", "total_amount": "400.00"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/payment-plans/{plan_id}/installments",
+        headers=headers,
+        json={"due_dates": ["2026-01-05", "2026-02-05"]},
+    )
+
+    # Sin ningún alumno asignado todavía: se puede eliminar.
+    delete_resp = client.delete(f"/api/v1/payment-plans/{plan_id}", headers=headers)
+    assert delete_resp.status_code == 204, delete_resp.text
+    list_resp = client.get(f"/api/v1/academic-years/{year_id}/payment-plans", headers=headers)
+    assert all(p["plan"]["id"] != plan_id for p in list_resp.json())
+
+    # Un plan con al menos un alumno asignado no se puede eliminar.
+    plan_b_id = client.post(
+        f"/api/v1/academic-years/{year_id}/payment-plans",
+        headers=headers,
+        json={"name": "Plan B", "total_amount": "400.00"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/payment-plans/{plan_b_id}/installments",
+        headers=headers,
+        json={"due_dates": ["2026-01-05", "2026-02-05"]},
+    )
+    client.post(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan",
+        headers=headers,
+        json={"payment_plan_id": plan_b_id},
+    )
+
+    blocked_resp = client.delete(f"/api/v1/payment-plans/{plan_b_id}", headers=headers)
+    assert blocked_resp.status_code == 422, blocked_resp.text
+
+    # Archivar sigue siendo la alternativa mientras siga en uso.
+    archive_resp = client.post(f"/api/v1/payment-plans/{plan_b_id}/archive", headers=headers)
+    assert archive_resp.status_code == 200
+    activate_resp = client.post(f"/api/v1/payment-plans/{plan_b_id}/activate", headers=headers)
+    assert activate_resp.status_code == 200
+
+    # Una vez que se le quita el plan al único alumno que lo tenía, ya no queda
+    # ninguna asignación viva apuntando al plan y sí se puede eliminar.
+    unassign_resp = client.delete(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan", headers=headers
+    )
+    assert unassign_resp.status_code == 204, unassign_resp.text
+
+    now_allowed_resp = client.delete(f"/api/v1/payment-plans/{plan_b_id}", headers=headers)
+    assert now_allowed_resp.status_code == 204, now_allowed_resp.text
+
+    # Reasignar a un plan nuevo cancela (no borra) la asignación anterior: esa
+    # fila "cancelled" sigue con un FK vivo al plan viejo, así que también debe
+    # bloquear su eliminación.
+    plan_c_id = client.post(
+        f"/api/v1/academic-years/{year_id}/payment-plans",
+        headers=headers,
+        json={"name": "Plan C", "total_amount": "400.00"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/payment-plans/{plan_c_id}/installments",
+        headers=headers,
+        json={"due_dates": ["2026-01-05", "2026-02-05"]},
+    )
+    plan_d_id = client.post(
+        f"/api/v1/academic-years/{year_id}/payment-plans",
+        headers=headers,
+        json={"name": "Plan D", "total_amount": "400.00"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/payment-plans/{plan_d_id}/installments",
+        headers=headers,
+        json={"due_dates": ["2026-01-05", "2026-02-05"]},
+    )
+    client.post(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan",
+        headers=headers,
+        json={"payment_plan_id": plan_c_id},
+    )
+    client.post(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan",
+        headers=headers,
+        json={"payment_plan_id": plan_d_id},
+    )
+    still_blocked_resp = client.delete(f"/api/v1/payment-plans/{plan_c_id}", headers=headers)
+    assert still_blocked_resp.status_code == 422, still_blocked_resp.text
+
+
+def test_unassign_payment_plan_removes_it_but_blocks_once_a_payment_is_recorded(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    admin = f.create_user(db_session, display_name="Admin", cognito_sub=f"a-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=admin, role_codes=["school_admin"])
+    student_user = f.create_user(db_session, display_name="Alumno", cognito_sub=f"s-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=student_user, role_codes=["student"])
+    enrolled = f.enroll_student(
+        db_session,
+        school=school,
+        structure=structure,
+        student_user=student_user,
+        student_number=f"N-{unique_suffix}",
+    )
+    db_session.commit()
+
+    headers = f.auth_headers(admin, school_id=school.id)
+    year_id = structure["year"].id
+    student_id = enrolled["profile"].id
+
+    plan_id = client.post(
+        f"/api/v1/academic-years/{year_id}/payment-plans",
+        headers=headers,
+        json={"name": "Plan", "total_amount": "200.00"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/payment-plans/{plan_id}/installments",
+        headers=headers,
+        json={"due_dates": ["2026-01-05", "2026-02-05"]},
+    )
+    client.post(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan",
+        headers=headers,
+        json={"payment_plan_id": plan_id},
+    )
+
+    # Sin pagos registrados: quitar el plan funciona y el alumno vuelve a
+    # aparecer como "sin plan asignado".
+    unassign_resp = client.delete(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan", headers=headers
+    )
+    assert unassign_resp.status_code == 204, unassign_resp.text
+    enrolled_after = client.get(
+        f"/api/v1/academic-years/{year_id}/enrolled-students", headers=headers
+    )
+    assert enrolled_after.json()[0]["has_payment_plan"] is False
+
+    # Quitar un plan que el alumno nunca tuvo (ya no hay asignación activa) es 404.
+    not_found_resp = client.delete(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan", headers=headers
+    )
+    assert not_found_resp.status_code == 404
+
+    # Se reasigna y, en cuanto hay un pago registrado, quitarlo queda bloqueado.
+    client.post(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan",
+        headers=headers,
+        json={"payment_plan_id": plan_id},
+    )
+    status_resp = client.get(f"/api/v1/students/{student_id}/payment-status", headers=headers)
+    installment_id = status_resp.json()["installments"][0]["id"]
+    payment_resp = client.post(
+        "/api/v1/payment-transactions",
+        headers=headers,
+        json={
+            "student_installment_ids": [installment_id],
+            "method": "cash",
+            "amount_tendered": "100.00",
+        },
+    )
+    assert payment_resp.status_code == 200, payment_resp.text
+
+    blocked_resp = client.delete(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan", headers=headers
+    )
+    assert blocked_resp.status_code == 422, blocked_resp.text

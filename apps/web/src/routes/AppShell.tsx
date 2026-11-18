@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useStudentActivity } from "../lib/useStudentActivity";
+import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 import { roleLabel } from "../lib/roles";
 
 // Navegación por rol, con selector de contexto cuando alguien tiene varios roles o
@@ -19,6 +21,11 @@ export function AppShell() {
   const { me, activeSchoolId, setActiveSchoolId, logout, isInitializing } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  useStudentActivity(!isInitializing);
+  const roles = me?.memberships.find((m) => m.school_id === activeSchoolId)?.roles ?? [];
+  const isSchoolAdmin = roles.includes("school_admin") || roles.includes("coordinator");
+  const { data: permissions } = useSchoolPermissions(isSchoolAdmin && !isInitializing);
+  const canViewReports = isSchoolAdmin && permissions?.permissions.includes("report:read");
 
   if (isInitializing) {
     return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
@@ -27,8 +34,6 @@ export function AppShell() {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  const currentMembership = me.memberships.find((m) => m.school_id === activeSchoolId);
-  const roles = currentMembership?.roles ?? [];
   const roleSummary = roles.map(roleLabel).join(", ");
 
   const navItems = [
@@ -38,8 +43,9 @@ export function AppShell() {
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),
-    ...(roles.includes("school_admin") || roles.includes("coordinator")
-      ? [{ to: "/admin", label: "Administración", end: false }]
+    ...(canViewReports ? [{ to: "/admin/reports", label: "Reportería", end: true }] : []),
+    ...(isSchoolAdmin
+      ? [{ to: "/admin", label: "Administración", end: location.pathname === "/admin/reports" }]
       : []),
   ];
 
@@ -64,7 +70,7 @@ export function AppShell() {
               </span>
             </Link>
 
-            <nav aria-label="Principal" className="hidden items-center gap-1 md:flex">
+            <nav aria-label="Principal" className="hidden flex-wrap items-center justify-center gap-1 md:flex">
               {navItems.map((item) => (
                 <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClass}>
                   {item.label}

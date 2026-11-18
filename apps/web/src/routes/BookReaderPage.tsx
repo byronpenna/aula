@@ -19,7 +19,7 @@ import { ChevronLeftIcon } from "../components/icons";
 // se renderiza en memoria — ver books/service.py::get_book_content.
 export function BookReaderPage() {
   const { bookId } = useParams<{ bookId: string }>();
-  const { me, isInitializing } = useAuth();
+  const { me, activeSchoolId, isInitializing } = useAuth();
   const [showAnnotations, setShowAnnotationsState] = useState(getShowAnnotations);
 
   function toggleAnnotations() {
@@ -31,16 +31,16 @@ export function BookReaderPage() {
   }
 
   const bookQuery = useQuery<Book>({
-    queryKey: ["books", bookId],
+    queryKey: ["books", bookId, "reader", activeSchoolId, me?.id],
     queryFn: async () => (await apiClient.get(`/books/${bookId}`)).data,
-    enabled: Boolean(bookId) && Boolean(me),
+    enabled: Boolean(bookId && me && activeSchoolId),
   });
 
   const contentQuery = useQuery<ArrayBuffer>({
-    queryKey: ["books", bookId, "content"],
+    queryKey: ["books", bookId, "content", activeSchoolId, me?.id],
     queryFn: async () =>
       (await apiClient.get(`/books/${bookId}/content`, { responseType: "arraybuffer" })).data,
-    enabled: Boolean(bookId) && Boolean(me),
+    enabled: Boolean(bookId && me && activeSchoolId),
   });
 
   if (isInitializing) {
@@ -98,9 +98,9 @@ export function BookReaderPage() {
         )}
         {!isLoading && !error && book && content && bookId && (
           book.file_content_type === "application/epub+zip" ? (
-            <BookEpubReader bookId={bookId} data={content} showAnnotations={showAnnotations} />
+            <BookEpubReader key={bookId} bookId={bookId} data={content} showAnnotations={showAnnotations} />
           ) : (
-            <BookPdfReader bookId={bookId} data={content} showAnnotations={showAnnotations} />
+            <BookPdfReader key={bookId} bookId={bookId} data={content} showAnnotations={showAnnotations} />
           )
         )}
       </div>

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "information-architecture-audit": {
+      "source": "mastepanoski/claude-skills",
+      "sourceType": "github",
+      "skillPath": "skills/information-architecture-audit/SKILL.md",
+      "computedHash": "e3f0077ac7dbf0a4a88f9023e6a3ef596e5abf3221a2fd7d788b531d1dfb1dc2"
+    },
+    "nielsen-heuristics-audit": {
+      "source": "mastepanoski/claude-skills",
+      "sourceType": "github",
+      "skillPath": "skills/nielsen-heuristics-audit/SKILL.md",
+      "computedHash": "0d26caf340df083c443e5e8269b4948600cab81556436cf9d2596b5efb7195b3"
+    }
+  }
+}
