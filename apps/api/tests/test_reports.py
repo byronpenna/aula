@@ -3,7 +3,6 @@ from decimal import Decimal
 
 from app.modules.evaluations.models import Evaluation, EvaluationGrade
 from app.modules.grading.models import CriterionGrade, Rubric, RubricCriterion
-from app.modules.identity.models import StudentProfile
 from app.modules.learning.models import Assignment, Submission
 from tests import factories as f
 
@@ -18,15 +17,22 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
     course = structure["course"]
     admin = f.create_user(db_session, display_name="Admin", cognito_sub=f"a-{unique_suffix}")
     learner = f.create_user(db_session, display_name="Alumna", cognito_sub=f"s-{unique_suffix}")
-    f.add_membership(db_session, school=school, user=admin, role_codes=["coordinator"])
+    f.add_membership(db_session, school=school, user=admin, role_codes=["school_admin"])
     f.add_membership(db_session, school=other_school, user=admin, role_codes=["school_admin"])
     f.add_membership(db_session, school=school, user=learner, role_codes=["student"])
     profile = f.enroll_student(
         db_session, school=school, structure=structure, student_user=learner, student_number="1"
     )["profile"]
 
-    legacy = StudentProfile(school_id=school.id, student_number="2")
-    db_session.add(legacy)
+    teacher = f.create_user(db_session, display_name="Docente", cognito_sub=f"t-{unique_suffix}")
+    outsider = f.create_user(db_session, display_name="Otro", cognito_sub=f"o-{unique_suffix}")
+    coordinator = f.create_user(
+        db_session, display_name="Coordinación", cognito_sub=f"c-{unique_suffix}"
+    )
+    for user in (teacher, outsider):
+        f.add_membership(db_session, school=school, user=user, role_codes=["teacher"])
+    f.add_membership(db_session, school=school, user=coordinator, role_codes=["coordinator"])
+    f.assign_teacher(db_session, school=school, course=course, teacher_user=teacher)
 
     rubric = Rubric(
         school_id=school.id,
@@ -97,11 +103,6 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
     url = f"/api/v1/reports/students/{profile.id}/academic"
     params = {"from_date": "2026-01-01", "through_date": "2026-02-28"}
     headers = f.auth_headers(admin, school_id=school.id)
-    directory = client.get("/api/v1/reports/students", headers=headers)
-    assert directory.json() == [
-        {"id": str(profile.id), "display_name": "Alumna", "student_number": "1"},
-        {"id": str(legacy.id), "display_name": None, "student_number": "2"},
-    ]
     response = client.get(url, params=params, headers=headers)
     assert response.status_code == 200, response.text
     data = response.json()
@@ -116,7 +117,7 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
         client.get(
             url, params=params, headers=f.auth_headers(learner, school_id=school.id)
         ).status_code
-        == 403
+        == 404
     )
     assert (
         client.get(
@@ -124,3 +125,12 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
         ).status_code
         == 404
     )
+
+    teacher_headers = f.auth_headers(teacher, school_id=school.id)
+    assert client.get(url, params=params, headers=teacher_headers).json() == data
+    activity_url = f"/api/v1/students/{profile.id}/activity"
+    assert client.get(activity_url, headers=teacher_headers).status_code == 200
+    for user in (outsider, learner, coordinator):
+        denied_headers = f.auth_headers(user, school_id=school.id)
+        assert client.get(url, params=params, headers=denied_headers).status_code == 404
+        assert client.get(activity_url, headers=denied_headers).status_code == 404

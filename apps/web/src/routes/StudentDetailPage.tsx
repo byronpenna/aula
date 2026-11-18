@@ -7,7 +7,6 @@ import type {
   CriterionGrade,
   GradingPeriod,
   GuardianLink,
-  Permissions,
   Rubric,
   RubricCriterion,
   StudentDetail,
@@ -16,6 +15,9 @@ import type {
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumbs } from "../components/Breadcrumbs";
+import { StudentReportsSection } from "../components/StudentReportsSection";
+import { useAuth } from "../context/AuthContext";
+import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 import { StudentAvatar } from "../components/StudentAvatar";
 import { WhatsAppIcon } from "../components/icons";
 import { formatMoney, formatMonth } from "../lib/money";
@@ -38,6 +40,8 @@ function toWhatsAppLink(phone: string): string {
 // frontend: si el backend no autoriza, ErrorState ya muestra el 404/403 real.
 export function StudentDetailPage() {
   const { studentId } = useParams<{ studentId: string }>();
+  const { me, activeSchoolId } = useAuth();
+  const roles = me?.memberships.find((membership) => membership.school_id === activeSchoolId)?.roles ?? [];
 
   const {
     data: student,
@@ -57,12 +61,13 @@ export function StudentDetailPage() {
 
   // La foto solo se intenta descargar para quien realmente puede verla (ver el
   // mismo comentario en CourseDetailPage.tsx::CourseStudentsSection).
-  const { data: permissions } = useQuery<Permissions>({
-    queryKey: ["me", "permissions"],
-    queryFn: async () => (await apiClient.get("/me/permissions")).data,
-  });
+  const { data: permissions } = useSchoolPermissions();
   const canViewPhoto = permissions?.permissions.includes("enrollment:manage") ?? false;
   const canManageGuardians = permissions?.permissions.includes("guardian_link:manage") ?? false;
+
+  const canRequestReport =
+    roles.includes("teacher") ||
+    (roles.includes("school_admin") && permissions?.permissions.includes("report:read"));
 
   if (isLoading) return <LoadingState label="Cargando ficha del alumno…" />;
   if (error) return <ErrorState error={error} />;
@@ -127,6 +132,8 @@ export function StudentDetailPage() {
           </ul>
         )}
       </div>
+
+      {studentId && canRequestReport && <StudentReportsSection studentId={studentId} />}
 
       {studentId && courses.data && courses.data.length > 0 && (
         <StudentGradesSection studentId={studentId} courses={courses.data} />
@@ -333,6 +340,26 @@ function StudentPaymentSection({ studentId }: { studentId: string }) {
         Plan de pago: {data.payment_plan_name}
       </h2>
       <p className="mb-3 text-sm text-slate-500">Año académico activo</p>
+      <dl className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="rounded-lg bg-brand-50 p-3">
+          <dt className="text-sm text-brand-900">Saldo total pendiente</dt>
+          <dd className="text-lg font-semibold tabular-nums text-brand-900">
+            {formatMoney(data.outstanding_amount)}
+          </dd>
+        </div>
+        <div className="rounded-lg bg-brand-50 p-3">
+          <dt className="text-sm text-brand-900">Saldo vencido</dt>
+          <dd className="text-lg font-semibold tabular-nums text-brand-900">
+            {formatMoney(data.overdue_amount)}
+          </dd>
+        </div>
+        <div className="rounded-lg bg-brand-50 p-3">
+          <dt className="text-sm text-brand-900">Meses de atraso</dt>
+          <dd className="text-lg font-semibold tabular-nums text-brand-900">
+            {data.overdue_months}
+          </dd>
+        </div>
+      </dl>
       <ul className="divide-y divide-brand-50">
         {data.installments.map((installment) => (
           <li

@@ -1,16 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { EmptyState, ErrorState, LoadingState } from "../components/States";
+import { EmptyState, ErrorState, LoadingState } from "./States";
 import { useAuth } from "../context/AuthContext";
-import { apiClient } from "../lib/apiClient";
+import { apiClient, ApiError } from "../lib/apiClient";
 import { formatDateOnly } from "../lib/dates";
-
-interface StudentOption {
-  id: string;
-  display_name: string | null;
-  student_number: string;
-}
 
 interface Activity {
   active_seconds: number;
@@ -70,115 +64,92 @@ function duration(seconds: number) {
   return `${seconds} s`;
 }
 
-export function ReportsPage() {
+export function StudentReportsSection({ studentId }: { studentId: string }) {
   const { activeSchoolId, me } = useAuth();
   if (!activeSchoolId || !me) return null;
-  return <SchoolReports key={activeSchoolId + me.id} schoolId={activeSchoolId} userId={me.id} />;
+  return (
+    <StudentReport
+      key={`${activeSchoolId}:${me.id}:${studentId}`}
+      schoolId={activeSchoolId}
+      userId={me.id}
+      studentId={studentId}
+    />
+  );
 }
 
-function SchoolReports({ schoolId, userId }: { schoolId: string; userId: string }) {
-  const [studentId, setStudentId] = useState("");
+function StudentReport({
+  schoolId, userId, studentId,
+}: { schoolId: string; userId: string; studentId: string }) {
   const [dates, setDates] = useState(defaultRange);
-  const [filters, setFilters] = useState<{ studentId: string; from_date: string; through_date: string }>();
+  const [filters, setFilters] = useState(dates);
   const [validation, setValidation] = useState("");
-  const queryScope = ["reports", schoolId, userId];
-  const students = useQuery({
-    queryKey: [...queryScope, "students"],
-    queryFn: async ({ signal }) =>
-      (await apiClient.get<StudentOption[]>("/reports/students", { signal, params: { school_id: schoolId } })).data,
-  });
-  const params = filters && {
-    from_date: filters.from_date, through_date: filters.through_date, school_id: schoolId,
-  };
+  const queryScope = ["reports", schoolId, userId, studentId];
+  const params = { ...filters, school_id: schoolId };
   const activity = useQuery({
     queryKey: [...queryScope, "activity", filters],
     queryFn: async ({ signal }) =>
-      (await apiClient.get<Activity>(`/students/${filters!.studentId}/activity`, { signal, params })).data,
-    enabled: Boolean(filters),
+      (await apiClient.get<Activity>(`/students/${studentId}/activity`, { signal, params })).data,
   });
   const academic = useQuery({
     queryKey: [...queryScope, "academic", filters],
     queryFn: async ({ signal }) =>
-      (await apiClient.get<AcademicReport>(`/reports/students/${filters!.studentId}/academic`, { signal, params })).data,
-    enabled: Boolean(filters),
+      (await apiClient.get<AcademicReport>(`/reports/students/${studentId}/academic`, { signal, params })).data,
   });
-  const reportedStudent = students.data?.find((student) => student.id === filters?.studentId);
+  if (academic.error instanceof ApiError && [403, 404].includes(academic.error.status)) {
+    return null;
+  }
 
   return (
-    <div className="space-y-5">
-      <h1 className="font-display text-2xl font-semibold text-brand-900">Reportería</h1>
-      {students.isLoading && <LoadingState label="Cargando estudiantes…" />}
-      {students.isError && <ErrorState error={students.error} />}
-      {students.data?.length === 0 && <EmptyState title="Todavía no hay estudiantes registrados" />}
-      {!!students.data?.length && (
-        <form
-          className="space-y-3 rounded-xl border border-brand-100 bg-white p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const days = (Date.parse(dates.through_date) - Date.parse(dates.from_date)) / 86400000;
-            if (!Number.isFinite(days) || days < 0 || days >= 366) {
-              setValidation("Selecciona un rango de entre 1 y 366 días.");
-              return;
-            }
-            setValidation("");
-            setFilters({ studentId, ...dates });
-          }}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium sm:col-span-2">
-              Estudiante
-              <select className={inputClass} required value={studentId} onChange={(event) => setStudentId(event.target.value)}>
-                <option value="">Selecciona un estudiante</option>
-                {students.data.map((student) => (
-                  <option key={student.id} value={student.id}>
-                    {student.display_name ?? "Sin nombre"} · {student.student_number}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-medium">
-              Desde
-              <input type="date" className={inputClass} required value={dates.from_date}
-                onChange={(event) => setDates({ ...dates, from_date: event.target.value })} />
-            </label>
-            <label className="text-sm font-medium">
-              Hasta
-              <input type="date" className={inputClass} required value={dates.through_date}
-                onChange={(event) => setDates({ ...dates, through_date: event.target.value })} />
-            </label>
-          </div>
-          <p className="text-sm text-slate-600">Las fechas en UTC se aplican a la actividad y a los vencimientos de tareas.</p>
-          {validation && <p role="alert" className="text-sm text-red-800">{validation}</p>}
-          <button type="submit" className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
-            Consultar reporte
-          </button>
-        </form>
-      )}
-
-      {filters && (
+    <section className="space-y-4" aria-labelledby="student-report-heading">
+      <h2 id="student-report-heading" className="font-display text-xl font-semibold text-brand-900">
+        Reporte del alumno
+      </h2>
+      <form
+        className="space-y-3 rounded-xl border border-brand-100 bg-white p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const days = (Date.parse(dates.through_date) - Date.parse(dates.from_date)) / 86400000;
+          if (!Number.isFinite(days) || days < 0 || days >= 366) {
+            setValidation("Selecciona un rango de entre 1 y 366 días.");
+            return;
+          }
+          setValidation("");
+          setFilters(dates);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-medium">
+            Desde
+            <input type="date" className={inputClass} required value={dates.from_date}
+              onChange={(event) => setDates({ ...dates, from_date: event.target.value })} />
+          </label>
+          <label className="text-sm font-medium">
+            Hasta
+            <input type="date" className={inputClass} required value={dates.through_date}
+              onChange={(event) => setDates({ ...dates, through_date: event.target.value })} />
+          </label>
+        </div>
+        <p className="text-sm text-slate-600">Las fechas en UTC se aplican a la actividad y a los vencimientos de tareas.</p>
+        {validation && <p role="alert" className="text-sm text-red-800">{validation}</p>}
+        <button type="submit" className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+          Consultar reporte
+        </button>
+      </form>
+      <p className="text-sm text-slate-600">
+        Mostrando del {formatDateOnly(filters.from_date)} al {formatDateOnly(filters.through_date)}
+      </p>
+      {activity.isLoading && <LoadingState label="Cargando actividad…" />}
+      {activity.isError && <ErrorState error={activity.error} />}
+      {activity.data && <ActivityReport activity={activity.data} />}
+      {academic.isLoading && <LoadingState label="Cargando notas y entregas…" />}
+      {academic.isError && <ErrorState error={academic.error} />}
+      {academic.data && (
         <>
-          <div>
-            <h2 className="break-words font-display text-xl font-semibold text-brand-900">{
-              reportedStudent?.display_name ?? `Estudiante ${reportedStudent?.student_number ?? ""}`
-            }</h2>
-            <p className="text-sm text-slate-600">
-              {formatDateOnly(filters.from_date)} al {formatDateOnly(filters.through_date)}
-            </p>
-          </div>
-          {activity.isLoading && <LoadingState label="Cargando actividad…" />}
-          {activity.isError && <ErrorState error={activity.error} />}
-          {activity.data && <ActivityReport activity={activity.data} />}
-          {academic.isLoading && <LoadingState label="Cargando notas y entregas…" />}
-          {academic.isError && <ErrorState error={academic.error} />}
-          {academic.data && (
-            <>
-              <GradesReport grades={academic.data.grades} />
-              <DeliveriesReport deliveries={academic.data.deliveries} />
-            </>
-          )}
+          <GradesReport grades={academic.data.grades} />
+          <DeliveriesReport deliveries={academic.data.deliveries} />
         </>
       )}
-    </div>
+    </section>
   );
 }
 

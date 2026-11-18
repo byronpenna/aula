@@ -11,12 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentMembership, get_current_membership
 from app.core.errors import ForbiddenError, NotFoundError, UnprocessableError
-from app.core.permissions import REPORT_READ
 from app.db.session import get_db
 from app.modules.books import repository as books_repo
 from app.modules.books.models import Book
 from app.modules.books.service import require_book_purchase_access
 from app.modules.identity import repository as identity_repo
+from app.modules.reports.access import require_student_report_access
 from app.modules.student_activity.models import StudentActivitySlot
 
 router = APIRouter(tags=["student activity"])
@@ -100,15 +100,7 @@ def read_activity(
     db: Session = Depends(get_db),
     current: CurrentMembership = Depends(get_current_membership),
 ) -> ActivitySummaryOut:
-    profile = identity_repo.get_student_profile(db, student_id)
-    if profile is None or profile.school_id != current.school_id:
-        raise NotFoundError("No se encontró el perfil estudiantil.")
-    is_self = "student" in current.role_codes and profile.user_id == current.membership.user_id
-    can_report = REPORT_READ in current.permission_codes and bool(
-        {"school_admin", "coordinator"} & current.role_codes
-    )
-    if not (is_self or can_report):
-        raise NotFoundError("No se encontró el perfil estudiantil.")
+    require_student_report_access(db, current, student_id)
 
     end = through_date or datetime.now(UTC).date()
     start = from_date or (end - timedelta(days=min(29, end.toordinal() - 1)))

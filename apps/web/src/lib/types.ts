@@ -546,6 +546,9 @@ export interface StudentPaymentPlan {
   payment_plan_name: string;
   status: string;
   installments: StudentInstallment[];
+  outstanding_amount: string;
+  overdue_amount: string;
+  overdue_months: number;
 }
 
 export interface Book {

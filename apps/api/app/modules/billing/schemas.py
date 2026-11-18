@@ -113,3 +113,6 @@ class StudentPaymentPlanOut(BaseModel):
     payment_plan_name: str
     status: str
     installments: list[StudentInstallmentOut]
+    outstanding_amount: Decimal
+    overdue_amount: Decimal
+    overdue_months: int

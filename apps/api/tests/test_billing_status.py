@@ -80,6 +80,9 @@ def test_sharing_teacher_and_admin_see_status_with_overdue_computed(db_session, 
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body is not None
+        assert Decimal(body["outstanding_amount"]) == 200
+        assert Decimal(body["overdue_amount"]) == 100
+        assert body["overdue_months"] == 1
         statuses = {i["due_date"]: i["effective_status"] for i in body["installments"]}
         assert statuses["2026-01-05"] == "overdue"
         assert statuses["2026-12-05"] == "pending"
@@ -120,6 +123,9 @@ def test_admin_records_payment_but_teacher_cannot(db_session, client, unique_suf
     status_after_pay = client.get(
         f"/api/v1/students/{ctx['student_id']}/payment-status", headers=ctx["admin_headers"]
     )
+    assert Decimal(status_after_pay.json()["outstanding_amount"]) == 0
+    assert Decimal(status_after_pay.json()["overdue_amount"]) == 0
+    assert status_after_pay.json()["overdue_months"] == 0
     assert status_after_pay.json()["installments"][0]["status"] == "paid"
     assert status_after_pay.json()["installments"][0]["effective_status"] == "paid"
     assert status_after_pay.json()["installments"][0]["payment"]["method"] == "cash"

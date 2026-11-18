@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useStudentActivity } from "../lib/useStudentActivity";
-import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 import { roleLabel } from "../lib/roles";
 
 // Navegación por rol, con selector de contexto cuando alguien tiene varios roles o
@@ -24,8 +23,6 @@ export function AppShell() {
   useStudentActivity(!isInitializing);
   const roles = me?.memberships.find((m) => m.school_id === activeSchoolId)?.roles ?? [];
   const isSchoolAdmin = roles.includes("school_admin") || roles.includes("coordinator");
-  const { data: permissions } = useSchoolPermissions(isSchoolAdmin && !isInitializing);
-  const canViewReports = isSchoolAdmin && permissions?.permissions.includes("report:read");
 
   if (isInitializing) {
     return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
@@ -43,9 +40,8 @@ export function AppShell() {
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),
-    ...(canViewReports ? [{ to: "/admin/reports", label: "Reportería", end: true }] : []),
     ...(isSchoolAdmin
-      ? [{ to: "/admin", label: "Administración", end: location.pathname === "/admin/reports" }]
+      ? [{ to: "/admin", label: "Administración", end: false }]
       : []),
   ];
 

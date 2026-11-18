@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
@@ -71,6 +72,8 @@ def _student_payment_plan_out(
     plan: PaymentPlan,
     installments: list[StudentInstallment],
 ) -> StudentPaymentPlanOut:
+    rows = [_student_installment_out(db, school_id, installment) for installment in installments]
+    overdue = [row for row in rows if row.effective_status == "overdue"]
     return StudentPaymentPlanOut(
         id=assignment.id,
         student_id=assignment.student_id,
@@ -78,7 +81,12 @@ def _student_payment_plan_out(
         payment_plan_id=assignment.payment_plan_id,
         payment_plan_name=plan.name,
         status=assignment.status,
-        installments=[_student_installment_out(db, school_id, i) for i in installments],
+        installments=rows,
+        outstanding_amount=sum(
+            (row.amount for row in rows if row.effective_status != "paid"), Decimal("0.00")
+        ),
+        overdue_amount=sum((row.amount for row in overdue), Decimal("0.00")),
+        overdue_months=len({(row.due_date.year, row.due_date.month) for row in overdue}),
     )
 
 

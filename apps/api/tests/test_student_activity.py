@@ -70,7 +70,7 @@ def test_activity_deduplicates_tabs_and_tracks_reading_by_book(db_session, clien
     assert report.json()["books"] == [
         {"book_id": str(book.id), "title": "Lectura", "reading_seconds": 15}
     ]
-    assert client.get(report_url, headers=accounts["Ana"]).json() == report.json()
+    assert client.get(report_url, headers=accounts["Ana"]).status_code == 404
     assert client.get(report_url, headers=accounts["Bea"]).status_code == 404
     assert client.get(report_url, headers=accounts["Externo"]).status_code == 404
     assert (

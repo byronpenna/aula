@@ -10,9 +10,8 @@ from pydantic import BaseModel
 from sqlalchemy import Date, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import CurrentMembership, require_permission
-from app.core.errors import ForbiddenError, NotFoundError, UnprocessableError
-from app.core.permissions import REPORT_READ
+from app.core.deps import CurrentMembership, get_current_membership
+from app.core.errors import UnprocessableError
 from app.db.session import get_db
 from app.modules.academics.models import (
     Course,
@@ -24,19 +23,12 @@ from app.modules.academics.models import (
 )
 from app.modules.evaluations.models import Evaluation, EvaluationGrade
 from app.modules.grading.models import CriterionGrade, Rubric, RubricCriterion
-from app.modules.identity import repository as identity_repo
-from app.modules.identity.service import student_display_name
 from app.modules.learning.models import Assignment, Submission
 from app.modules.learning.service import is_late
+from app.modules.reports.access import require_student_report_access
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 course_name = func.coalesce(Course.name, Subject.name)
-
-
-class StudentOption(BaseModel):
-    id: uuid.UUID
-    display_name: str | None
-    student_number: str
 
 
 class GradeRow(BaseModel):
@@ -64,30 +56,10 @@ class AcademicReport(BaseModel):
     deliveries: list[DeliveryRow]
 
 
-def require_school_reports(
-    current: CurrentMembership = Depends(require_permission(REPORT_READ)),
-) -> CurrentMembership:
-    if not {"school_admin", "coordinator"} & current.role_codes:
-        raise ForbiddenError("La reportería del colegio requiere acceso administrativo.")
-    return current
-
-
-@router.get("/students", response_model=list[StudentOption])
-def report_students(
-    db: Session = Depends(get_db),
-    current: CurrentMembership = Depends(require_school_reports),
-) -> list[StudentOption]:
-    return [
-        StudentOption(
-            id=profile.id,
-            display_name=student_display_name(profile, name),
-            student_number=profile.student_number,
-        )
-        for profile, name in identity_repo.list_student_profiles(db, current.school_id)
-    ]
-
-
-def _published_grades(db: Session, school_id: uuid.UUID, student_id: uuid.UUID) -> list[GradeRow]:
+def _published_grades(
+    db: Session, school_id: uuid.UUID, student_id: uuid.UUID, course_ids: set[uuid.UUID] | None
+) -> list[GradeRow]:
+    course_scope = () if course_ids is None else (Course.id.in_(course_ids),)
     criteria = db.execute(
         select(
             CriterionGrade.id,
@@ -108,6 +80,7 @@ def _published_grades(db: Session, school_id: uuid.UUID, student_id: uuid.UUID) 
         .where(
             CriterionGrade.school_id == school_id,
             Course.school_id == school_id,
+            *course_scope,
             CriterionGrade.student_id == student_id,
             CriterionGrade.status == "published",
             RubricCriterion.status == "active",
@@ -132,6 +105,7 @@ def _published_grades(db: Session, school_id: uuid.UUID, student_id: uuid.UUID) 
         .where(
             EvaluationGrade.school_id == school_id,
             Course.school_id == school_id,
+            *course_scope,
             EvaluationGrade.student_id == student_id,
             EvaluationGrade.status == "published",
             Evaluation.status == "published",
@@ -171,7 +145,9 @@ def _deliveries(
     student_id: uuid.UUID,
     start: date,
     end: date,
+    course_ids: set[uuid.UUID] | None,
 ) -> list[DeliveryRow]:
+    course_scope = () if course_ids is None else (Course.id.in_(course_ids),)
     due_date = cast(func.timezone("UTC", Assignment.due_at), Date)
     rows = db.execute(
         select(Assignment, Submission, course_name)
@@ -191,6 +167,7 @@ def _deliveries(
         .where(
             Assignment.school_id == school_id,
             Course.school_id == school_id,
+            *course_scope,
             CourseEnrollment.school_id == school_id,
             CourseEnrollment.student_id == student_id,
             CourseEnrollment.status == "active",
@@ -229,14 +206,14 @@ def read_academic_report(
     from_date: date,
     through_date: date,
     db: Session = Depends(get_db),
-    current: CurrentMembership = Depends(require_school_reports),
+    current: CurrentMembership = Depends(get_current_membership),
 ) -> AcademicReport:
     if not timedelta() <= through_date - from_date < timedelta(days=366):
         raise UnprocessableError("El rango debe abarcar entre 1 y 366 días.")
-    profile = identity_repo.get_student_profile(db, student_id)
-    if profile is None or profile.school_id != current.school_id:
-        raise NotFoundError("No se encontró el perfil estudiantil.")
+    course_ids = require_student_report_access(db, current, student_id)
     return AcademicReport(
-        grades=_published_grades(db, current.school_id, student_id),
-        deliveries=_deliveries(db, current.school_id, student_id, from_date, through_date),
+        grades=_published_grades(db, current.school_id, student_id, course_ids),
+        deliveries=_deliveries(
+            db, current.school_id, student_id, from_date, through_date, course_ids
+        ),
     )
