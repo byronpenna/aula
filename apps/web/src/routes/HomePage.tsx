@@ -127,7 +127,7 @@ export function HomePage() {
               </Link>
             )}
           </div>
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {visibleCourses.map((course) => (
               <li key={course.id}>
                 <Link

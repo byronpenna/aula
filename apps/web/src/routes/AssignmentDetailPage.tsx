@@ -243,6 +243,7 @@ export function AssignmentDetailPage() {
             <p className="text-sm text-slate-500">Aún no hay entregas.</p>
           )}
           {submissionsListQuery.data && submissionsListQuery.data.length > 0 && (
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="text-slate-500">
@@ -299,6 +300,7 @@ export function AssignmentDetailPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}

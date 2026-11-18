@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
+import { CourseYearControls, useCourseYears } from "../components/CourseYearControls";
 import { apiClient } from "../lib/apiClient";
 import { formatDateOnly, formatTimeOnly } from "../lib/dates";
 import type {
@@ -2246,6 +2247,7 @@ function CoursesSection() {
     queryKey: ["courses"],
     queryFn: async () => (await apiClient.get("/courses")).data,
   });
+  const yearView = useCourseYears(data ?? [], years.data, years.isSuccess);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const {
     register,
@@ -2357,43 +2359,59 @@ function CoursesSection() {
 
       {isLoading && <LoadingState label="Cargando cursos…" />}
       {error && <ErrorState error={error} />}
-      {data && data.length === 0 && (
-        <p className="mt-3 text-sm text-slate-500">Sin cursos todavía.</p>
+      {data && years.data && (
+        <div className="mt-5"><CourseYearControls state={yearView} /></div>
       )}
-      {data && data.length > 0 && (
+      {data && yearView.count === 0 && (
+        <p className="mt-3 text-sm text-slate-500">
+          {yearView.yearId ? "No hay cursos en este año académico." : "Sin cursos todavía."}
+        </p>
+      )}
+      {yearView.count > 0 && (
         <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
-          <thead>
-            <tr className="border-b border-brand-100">
-              <th className={th}>Materia</th>
-              <th className={th}>Sección</th>
-              <th className={th}>Año</th>
-              <th className={th}>Docente</th>
-              <th className={th}>Modalidad</th>
-              <th className={th}>Inicio</th>
-              <th className={th}>Fin</th>
-              <th className={th}>Estado</th>
-              <th className={th}>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((course) => (
-              <CourseRows
-                key={course.id}
-                course={course}
-                teachers={teachers.data ?? []}
-                subjectGradeLevelLabel={subjectGradeLevelLabel}
-                sectionLabel={sectionLabel}
-                yearLabel={yearLabel}
-                teacherName={teacherName}
-                expanded={expandedId === course.id}
-                onToggleExpanded={() =>
-                  setExpandedId((id) => (id === course.id ? null : course.id))
-                }
-              />
-            ))}
-          </tbody>
-        </table>
+          <table className="mt-3 w-full border-collapse">
+            <thead>
+              <tr className="border-b border-brand-100">
+                <th className={th}>Materia</th>
+                <th className={th}>Sección</th>
+                <th className={th}>Año</th>
+                <th className={th}>Docente</th>
+                <th className={th}>Modalidad</th>
+                <th className={th}>Inicio</th>
+                <th className={th}>Fin</th>
+                <th className={th}>Estado</th>
+                <th className={th}>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {yearView.groups.map((group) => (
+                <Fragment key={group.id}>
+                  {group.label && (
+                    <tr className="bg-brand-50">
+                      <th colSpan={9} className="px-3 py-2 text-left text-sm font-semibold text-brand-900">
+                        {group.label} · {group.courses.length}
+                      </th>
+                    </tr>
+                  )}
+                  {group.courses.map((course) => (
+                    <CourseRows
+                      key={course.id}
+                      course={course}
+                      teachers={teachers.data ?? []}
+                      subjectGradeLevelLabel={subjectGradeLevelLabel}
+                      sectionLabel={sectionLabel}
+                      yearLabel={yearLabel}
+                      teacherName={teacherName}
+                      expanded={expandedId === course.id}
+                      onToggleExpanded={() =>
+                        setExpandedId((id) => (id === course.id ? null : course.id))
+                      }
+                    />
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </Card>

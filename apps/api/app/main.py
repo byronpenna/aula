@@ -19,6 +19,7 @@ from app.modules.learning.router import router as learning_router
 from app.modules.messaging.router import router as messaging_router
 from app.modules.public_site.router import public_router as public_site_public_router
 from app.modules.public_site.router import router as public_site_router
+from app.modules.reports.consolidated import router as consolidated_reports_router
 from app.modules.reports.router import router as reports_router
 from app.modules.student_activity.router import router as student_activity_router
 
@@ -55,6 +56,7 @@ app.include_router(books_router, prefix=api_v1)
 app.include_router(public_site_router, prefix=api_v1)
 app.include_router(student_activity_router, prefix=api_v1)
 app.include_router(reports_router, prefix=api_v1)
+app.include_router(consolidated_reports_router, prefix=api_v1)
 # Sin prefijo /api/v1 a propósito: en infra/lib/api-stack.ts esta ruta va sin
 # autorizador de Cognito (visitantes anónimos del sitio público).
 app.include_router(public_site_public_router)

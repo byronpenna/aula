@@ -1,9 +1,12 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from app.modules.academics.models import Course, CourseEnrollment, Subject
+from app.modules.billing.models import PaymentPlan, StudentInstallment, StudentPaymentPlan
 from app.modules.evaluations.models import Evaluation, EvaluationGrade
 from app.modules.grading.models import CriterionGrade, Rubric, RubricCriterion
 from app.modules.learning.models import Assignment, Submission
+from app.modules.student_activity.models import StudentActivitySlot
 from tests import factories as f
 
 
@@ -20,9 +23,10 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
     f.add_membership(db_session, school=school, user=admin, role_codes=["school_admin"])
     f.add_membership(db_session, school=other_school, user=admin, role_codes=["school_admin"])
     f.add_membership(db_session, school=school, user=learner, role_codes=["student"])
-    profile = f.enroll_student(
+    enrolled = f.enroll_student(
         db_session, school=school, structure=structure, student_user=learner, student_number="1"
-    )["profile"]
+    )
+    profile = enrolled["profile"]
 
     teacher = f.create_user(db_session, display_name="Docente", cognito_sub=f"t-{unique_suffix}")
     outsider = f.create_user(db_session, display_name="Otro", cognito_sub=f"o-{unique_suffix}")
@@ -134,3 +138,109 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
         denied_headers = f.auth_headers(user, school_id=school.id)
         assert client.get(url, params=params, headers=denied_headers).status_code == 404
         assert client.get(activity_url, headers=denied_headers).status_code == 404
+
+    subject = Subject(school_id=school.id, code="LEN", name="Lenguaje")
+    db_session.add(subject)
+    db_session.flush()
+    mapping = f.create_subject_grade_level(
+        db_session, school=school, year=structure["year"], subject=subject, grade=structure["grade"]
+    )
+    second_course = Course(
+        school_id=school.id,
+        section_id=course.section_id,
+        academic_year_id=course.academic_year_id,
+        subject_grade_level_id=mapping.id,
+        starts_on=course.starts_on,
+        ends_on=course.ends_on,
+    )
+    plan = PaymentPlan(
+        school_id=school.id,
+        academic_year_id=course.academic_year_id,
+        name="Mensualidades",
+        total_amount=Decimal("100.00"),
+    )
+    db_session.add_all([second_course, plan])
+    db_session.flush()
+    student_plan = StudentPaymentPlan(
+        school_id=school.id,
+        academic_year_id=course.academic_year_id,
+        student_id=profile.id,
+        enrollment_id=enrolled["enrollment"].id,
+        payment_plan_id=plan.id,
+    )
+    db_session.add(student_plan)
+    db_session.flush()
+    db_session.add_all(
+        [
+            StudentInstallment(
+                school_id=school.id,
+                student_payment_plan_id=student_plan.id,
+                due_date=due.date(),
+                amount=Decimal("100.00"),
+            ),
+            CourseEnrollment(
+                school_id=school.id,
+                course_id=second_course.id,
+                student_id=profile.id,
+                enrollment_id=enrolled["enrollment"].id,
+            ),
+            StudentActivitySlot(
+                school_id=school.id, student_id=profile.id, started_at_epoch=int(due.timestamp())
+            ),
+        ]
+    )
+    db_session.commit()
+
+    consolidated = "/api/v1/reports/consolidated"
+    response = client.get(consolidated, params={**params, "group_by": "course"}, headers=headers)
+    assert response.status_code == 200, response.text
+    total = response.json()["total"]
+    assert total["students"] == 1
+    assert total["active_seconds"] == 15
+    assert total["criterion_percent"] == "80.00"
+    assert total["on_time"] == total["overdue"] == 1
+    assert Decimal(total["outstanding_amount"]) == 100
+    assert total["overdue_student_months"] == 1
+    assert len(response.json()["groups"]) == 2
+
+    filters = client.get(f"{consolidated}/filters", headers=headers)
+    assert filters.status_code == 200, filters.text
+    assert {item["id"] for item in filters.json()["courses"]} == {
+        str(course.id),
+        str(second_course.id),
+    }
+    for grouping in ("year", "grade"):
+        grouped = client.get(
+            consolidated,
+            params={
+                **params,
+                "group_by": grouping,
+                "year_id": str(course.academic_year_id),
+                "grade_id": str(structure["grade"].id),
+            },
+            headers=headers,
+        )
+        assert grouped.status_code == 200, grouped.text
+        assert grouped.json()["total"] == total
+        assert len(grouped.json()["groups"]) == 1
+
+    teacher_report = client.get(
+        consolidated, params={**params, "group_by": "course"}, headers=teacher_headers
+    )
+    assert teacher_report.status_code == 200, teacher_report.text
+    assert len(teacher_report.json()["groups"]) == 1
+    denied_course = client.get(
+        consolidated, params={**params, "course_id": str(second_course.id)}, headers=teacher_headers
+    )
+    assert denied_course.json()["total"]["students"] == 0
+    assert (
+        client.get(
+            consolidated,
+            params=params,
+            headers=f.auth_headers(
+                learner,
+                school_id=school.id,
+            ),
+        ).status_code
+        == 403
+    )

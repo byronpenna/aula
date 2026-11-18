@@ -33,6 +33,7 @@ from app.modules.identity.schemas import (
     GuardianProfileCreate,
     GuardianProfileUpdate,
     RolePermissionsUpdate,
+    StudentCreateLoginRequest,
     StudentProfileCreate,
     StudentProfileUpdate,
     UserCreate,
@@ -502,6 +503,62 @@ def update_student_profile(
     db.commit()
     db.refresh(profile)
     return profile
+
+
+def create_login_for_student(
+    db: Session,
+    settings: Settings,
+    current: CurrentMembership,
+    student_id: uuid.UUID,
+    payload: StudentCreateLoginRequest,
+    request_id: str | None,
+) -> tuple[StudentProfile, User, SchoolMembership, bool, str]:
+    """Crea una cuenta de acceso de rol alumno para un `StudentProfile` que
+    todavía no tiene una, con contraseña aleatoria (`generate_temp_password`,
+    nunca elegida por quien administra) — reutiliza `create_user` (misma alta
+    real en Cognito o credencial local, misma auditoría) y después vincula el
+    `user_id` resultante al perfil, igual que si se hubiera hecho a mano con
+    `POST /users` + `PATCH /students/{id}`."""
+    profile = _require_student_profile(db, current, student_id)
+    if profile.user_id is not None:
+        raise ConflictError("Este alumno ya tiene una cuenta de acceso vinculada.")
+
+    username = payload.username.strip().lower()
+    if not username:
+        raise UnprocessableError("El nombre de usuario no puede estar vacío.")
+
+    display_name = (payload.display_name or "").strip() or student_display_name(profile, None)
+    if not display_name:
+        raise UnprocessableError(
+            "Indica un nombre para la cuenta: este alumno no tiene nombre propio registrado."
+        )
+
+    user_payload = UserCreate(
+        display_name=display_name,
+        email=payload.email,
+        username=username,
+        password=generate_temp_password(),
+        role_code="student",
+    )
+    user, membership, invitation_sent = create_user(
+        db, settings, current, user_payload, request_id
+    )
+
+    profile.user_id = user.id
+    record_audit_event(
+        db,
+        school_id=current.school_id,
+        actor_id=current.membership.user_id,
+        action="student_profile.create_login",
+        target_type="student_profile",
+        target_id=str(profile.id),
+        request_id=request_id,
+    )
+    db.commit()
+    db.refresh(profile)
+    db.refresh(user)
+    db.refresh(membership)
+    return profile, user, membership, invitation_sent, user_payload.password
 
 
 def _require_unlinked_guardian_user(

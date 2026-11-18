@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useStudentActivity } from "../lib/useStudentActivity";
+import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 import { roleLabel } from "../lib/roles";
 
 // Navegación por rol, con selector de contexto cuando alguien tiene varios roles o
@@ -23,6 +24,9 @@ export function AppShell() {
   useStudentActivity(!isInitializing);
   const roles = me?.memberships.find((m) => m.school_id === activeSchoolId)?.roles ?? [];
   const isSchoolAdmin = roles.includes("school_admin") || roles.includes("coordinator");
+  const { data: permissions } = useSchoolPermissions(roles.includes("school_admin") && !isInitializing);
+  const canViewReports = roles.includes("teacher") ||
+    (roles.includes("school_admin") && permissions?.permissions.includes("report:read"));
 
   if (isInitializing) {
     return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
@@ -40,6 +44,7 @@ export function AppShell() {
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),
+    ...(canViewReports ? [{ to: "/reporteria", label: "Reportería", end: true }] : []),
     ...(isSchoolAdmin
       ? [{ to: "/admin", label: "Administración", end: false }]
       : []),
@@ -48,7 +53,7 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-brand-50/40">
       <header className="border-b border-brand-100 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-3">
+        <div className="mx-auto max-w-screen-2xl px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3">
             <Link className="focus-ring flex items-center gap-2.5 rounded-md" to="/">
               <img
@@ -191,7 +196,7 @@ export function AppShell() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6 lg:px-8">
         {activeSchoolId ? (
           <Outlet />
         ) : (

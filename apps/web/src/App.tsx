@@ -26,6 +26,7 @@ import { AdminDashboardPage } from "./routes/AdminDashboardPage";
 import { AdminUsersPage } from "./routes/AdminUsersPage";
 import { AdminRolesPage } from "./routes/AdminRolesPage";
 import { BillingAdminPage } from "./routes/BillingAdminPage";
+import { ConsolidatedReportsPage } from "./routes/ConsolidatedReportsPage";
 import { AccountingPage } from "./routes/AccountingPage";
 
 // Carga perezosa a propósito: arrastra pdfjs-dist y epubjs (~800kB juntos), que
@@ -65,6 +66,7 @@ function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/reporteria" element={<ConsolidatedReportsPage />} />
               <Route path="/mensajes" element={<MessagesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/assignments/:assignmentId" element={<AssignmentDetailPage />} />

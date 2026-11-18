@@ -51,6 +51,8 @@ from app.modules.identity.schemas import (
     RoleOut,
     RolePermissionsUpdate,
     RoleUserOut,
+    StudentCreateLoginRequest,
+    StudentLoginCreateOut,
     StudentProfileCreate,
     StudentProfileOut,
     StudentProfileUpdate,
@@ -237,6 +239,29 @@ def update_student(
         db, current, student_id, payload, request.state.request_id
     )
     return _student_profile_out(profile, _linked_user_display_name(db, profile))
+
+
+@router.post("/students/{student_id}/create-login", response_model=StudentLoginCreateOut)
+def create_student_login(
+    student_id: uuid.UUID,
+    payload: StudentCreateLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    current: CurrentMembership = Depends(require_permission(USERS_MANAGE)),
+) -> StudentLoginCreateOut:
+    profile, user, membership, invitation_sent, password = identity_service.create_login_for_student(
+        db, settings, current, student_id, payload, request.state.request_id
+    )
+    user_base = _user_list_item_out(membership, user, payload.username)
+    return StudentLoginCreateOut(
+        student=_student_profile_out(profile, user.display_name),
+        user=UserCreateOut(
+            **user_base.model_dump(),
+            invitation_sent=invitation_sent,
+            temporary_password=None if invitation_sent else password,
+        ),
+    )
 
 
 @router.get("/students/{student_id}/guardians", response_model=list[GuardianLinkOut])

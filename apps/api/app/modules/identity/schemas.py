@@ -209,6 +209,23 @@ class UserCreateOut(UserListItemOut):
     temporary_password: str | None
 
 
+class StudentCreateLoginRequest(BaseModel):
+    """Crea una cuenta de acceso (rol alumno) para un `StudentProfile` que
+    todavía no tiene una — la contraseña nunca la elige quien administra, se
+    genera aleatoria en el servidor (ver `service.py::generate_temp_password`).
+    `display_name` es opcional: si el perfil ya tiene nombre propio
+    (`first_name`/`last_name`), se usa ese; si no, es obligatorio."""
+
+    username: str
+    email: str | None = None
+    display_name: str | None = None
+
+
+class StudentLoginCreateOut(BaseModel):
+    student: StudentProfileOut
+    user: UserCreateOut
+
+
 class PermissionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     code: str
