@@ -66,7 +66,7 @@ export function StudentAvatar({
       aria-hidden="true"
       title={failed ? "No se pudo cargar la fotografía" : undefined}
       className={`flex ${size} shrink-0 items-center justify-center rounded-full font-display font-bold ${
-        failed ? "bg-amber-50 text-amber-600 ring-1 ring-amber-200" : "bg-brand-100 text-brand-700"
+        failed ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200" : "bg-brand-100 text-brand-700"
       }`}
     >
       {name.charAt(0).toUpperCase()}

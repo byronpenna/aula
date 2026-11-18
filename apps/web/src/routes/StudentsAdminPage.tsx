@@ -19,7 +19,7 @@ import type {
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
-import { CloseIcon } from "../components/icons";
+import { CloseIcon, UploadIcon } from "../components/icons";
 import { StudentAvatar } from "../components/StudentAvatar";
 import { DatePicker } from "../components/DatePicker";
 
@@ -201,10 +201,16 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
                   >
                     <StudentAvatar photoFileId={student.photo_file_id} name={name} size="h-16 w-16" />
                     <div className="min-w-0 w-full">
-                      <p className="truncate font-display text-sm font-medium text-brand-900">
+                      <p
+                        className="truncate font-display text-sm font-medium text-brand-900"
+                        title={name}
+                      >
                         {name}
                       </p>
-                      <p className="truncate text-xs text-slate-500">
+                      <p
+                        className="truncate text-xs text-slate-500"
+                        title={`Matrícula ${student.student_number}`}
+                      >
                         Matrícula {student.student_number}
                       </p>
                     </div>
@@ -322,6 +328,7 @@ function StudentDetailPanel({
 function StudentPhotoCard({ student }: { student: StudentProfile }) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [selectedName, setSelectedName] = useState<string | null>(null);
 
   const uploadMutation = useMutation({
     mutationFn: async (file: globalThis.File) => {
@@ -333,12 +340,16 @@ function StudentPhotoCard({ student }: { student: StudentProfile }) {
       queryClient.invalidateQueries({ queryKey: ["students"] });
       queryClient.invalidateQueries({ queryKey: ["students", "photo-url"] });
       if (inputRef.current) inputRef.current.value = "";
+      setSelectedName(null);
     },
   });
 
   function onFileSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (file) uploadMutation.mutate(file);
+    if (file) {
+      setSelectedName(file.name);
+      uploadMutation.mutate(file);
+    }
   }
 
   return (
@@ -349,16 +360,29 @@ function StudentPhotoCard({ student }: { student: StudentProfile }) {
           name={student.display_name ?? student.student_number}
           size="h-20 w-20"
         />
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploadMutation.isPending}
+            className="focus-ring inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 disabled:opacity-60"
+          >
+            <UploadIcon className="h-4 w-4" />
+            {student.photo_file_id ? "Cambiar foto" : "Subir foto"}
+          </button>
           <input
             ref={inputRef}
             type="file"
             accept="image/png,image/jpeg,image/webp"
             onChange={onFileSelected}
             disabled={uploadMutation.isPending}
-            className="text-sm"
+            className="hidden"
           />
-          {uploadMutation.isPending && <p className="text-xs text-slate-500">Subiendo…</p>}
+          {uploadMutation.isPending && selectedName && (
+            <p className="max-w-[12rem] truncate text-xs text-slate-500" title={selectedName}>
+              Subiendo {selectedName}…
+            </p>
+          )}
           {uploadMutation.isError && <ErrorState error={uploadMutation.error} />}
         </div>
       </div>
@@ -417,7 +441,7 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
                 <span className="text-slate-400">@</span>
                 <input
                   className={inputClass}
-                  placeholder={linkedUser.handle ?? "byronpena"}
+                  placeholder={linkedUser.handle ?? "nombre.apellido"}
                   value={handleInput}
                   onChange={(e) => setHandleInput(e.target.value)}
                 />
@@ -548,6 +572,7 @@ function StudentGuardiansCard({ student }: { student: StudentProfile }) {
                 </Link>
                 <span className="ml-1 text-xs text-slate-500">({link.relationship_label})</span>
                 <p className="text-xs text-slate-500">
+                  <span className="text-slate-500">Tel.: </span>
                   {link.guardian_phone ?? "Sin teléfono registrado"}
                 </p>
               </div>

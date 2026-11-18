@@ -282,9 +282,15 @@ export function CourseDetailPage() {
               {data.map((assignment) => (
                 <li
                   key={assignment.id}
-                  className="flex items-center justify-between rounded-xl border border-brand-100 bg-white p-4"
+                  className="relative flex items-center justify-between rounded-xl border border-brand-100 bg-white p-4 transition hover:border-brand-300 hover:shadow-md"
                 >
-                  <div>
+                  <Link
+                    to={`/assignments/${assignment.id}?courseId=${courseId}`}
+                    className="absolute inset-0 z-0 rounded-xl"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10">
                     <Link
                       to={`/assignments/${assignment.id}?courseId=${courseId}`}
                       className="focus-ring font-display font-medium text-brand-900 hover:underline"
@@ -298,7 +304,7 @@ export function CourseDetailPage() {
                   </div>
                   {isStaff && assignment.status === "draft" && (
                     <button
-                      className="focus-ring rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
+                      className="focus-ring relative z-10 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100"
                       onClick={() => publishMutation.mutate(assignment.id)}
                     >
                       Publicar
@@ -342,7 +348,7 @@ function CourseNameHeader({ courseId, isStaff }: { courseId: string; isStaff: bo
   if (error) return <ErrorState error={error} />;
   if (!course) return null;
 
-  const label = course.name ?? `Curso ${course.id.slice(0, 8)}`;
+  const label = course.name ?? "Curso sin nombre asignado";
 
   return (
     <div>

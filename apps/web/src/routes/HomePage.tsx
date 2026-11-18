@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { apiClient } from "../lib/apiClient";
 import type { AcademicYear, Course, Permissions, StudentProfile, Teacher } from "../lib/types";
 import { ErrorState, LoadingState } from "../components/States";
+import { StatusBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
 import { MetricCard } from "../components/MetricCard";
 import { roleLabel } from "../lib/roles";
@@ -56,7 +58,9 @@ export function HomePage() {
   if (permissionsError) return <ErrorState error={permissionsError} />;
 
   const activeYear = years.data?.find((year) => year.status === "active");
-  const activeCoursesCount = courses.data?.filter((course) => course.status === "active").length;
+  const activeCourses = courses.data?.filter((course) => course.status === "active") ?? [];
+  const activeCoursesCount = courses.data ? activeCourses.length : undefined;
+  const visibleCourses = activeCourses.slice(0, 4);
 
   return (
     <div className="space-y-6">
@@ -112,6 +116,34 @@ export function HomePage() {
           />
         )}
       </div>
+
+      {visibleCourses.length > 0 && (
+        <div className="rounded-xl border border-brand-100 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-brand-900">Tus cursos</h2>
+            {activeCourses.length > visibleCourses.length && (
+              <Link to="/courses" className="focus-ring text-sm text-brand-600 hover:underline">
+                Ver todos ({activeCourses.length})
+              </Link>
+            )}
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {visibleCourses.map((course) => (
+              <li key={course.id}>
+                <Link
+                  to={`/courses/${course.id}`}
+                  className="focus-ring flex items-center justify-between gap-2 rounded-lg border border-brand-50 px-3 py-2 text-sm hover:border-brand-200 hover:bg-brand-50"
+                >
+                  <span className="truncate font-medium text-brand-900">
+                    {course.name ?? "Curso sin nombre asignado"}
+                  </span>
+                  <StatusBadge status={course.status} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

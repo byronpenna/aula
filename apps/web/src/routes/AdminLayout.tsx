@@ -88,7 +88,7 @@ export function AdminLayout() {
           {sections.map((section, index) => (
             <div key={section.title ?? `section-${index}`} className="flex flex-col gap-1">
               {section.title && (
-                <p className="px-3 text-xs font-semibold uppercase tracking-wide text-brand-400">
+                <p className="px-3 text-xs font-semibold uppercase tracking-wide text-brand-700">
                   {section.title}
                 </p>
               )}

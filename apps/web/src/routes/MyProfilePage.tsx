@@ -38,7 +38,7 @@ export function MyProfilePage() {
           <input
             id="handle"
             className="focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
-            placeholder="byronpena"
+            placeholder="nombre.apellido"
             value={handleInput}
             onChange={(e) => setHandleInput(e.target.value)}
           />

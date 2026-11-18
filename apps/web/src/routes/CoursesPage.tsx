@@ -44,7 +44,7 @@ export function CoursesPage() {
       </div>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {data.map((course) => {
-          const name = course.name ?? `Curso ${course.id.slice(0, 8)}`;
+          const name = course.name ?? "Curso sin nombre asignado";
           return (
             <li key={course.id}>
               <Link

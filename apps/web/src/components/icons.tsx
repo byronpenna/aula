@@ -157,3 +157,12 @@ export function PollIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function UploadIcon(props: IconProps) {
+  return (
+    <svg {...iconProps(props)}>
+      <path d="M10 12V3m0 0 3.5 3.5M10 3 6.5 6.5" />
+      <path d="M4 14v1.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V14" />
+    </svg>
+  );
+}

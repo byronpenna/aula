@@ -448,7 +448,7 @@ function GuardianAccountCard({ guardian }: { guardian: GuardianProfile }) {
                 <span className="text-slate-400">@</span>
                 <input
                   className={inputClass}
-                  placeholder={linkedUser.handle ?? "byronpena"}
+                  placeholder={linkedUser.handle ?? "nombre.apellido"}
                   value={handleInput}
                   onChange={(e) => setHandleInput(e.target.value)}
                 />

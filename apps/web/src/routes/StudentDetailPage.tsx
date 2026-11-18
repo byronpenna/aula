@@ -95,7 +95,7 @@ export function StudentDetailPage() {
         {courses.data && courses.data.length > 0 && (
           <ul className="grid gap-3 sm:grid-cols-2">
             {courses.data.map((course) => {
-              const courseName = course.name ?? `Curso ${course.id.slice(0, 8)}`;
+              const courseName = course.name ?? "Curso sin nombre asignado";
               return (
                 <li key={course.id}>
                   <Link

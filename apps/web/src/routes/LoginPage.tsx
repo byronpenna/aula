@@ -157,7 +157,7 @@ function LocalLoginForm({
           {isSubmitting ? "Ingresando…" : "Ingresar"}
         </button>
 
-        <p className="mt-4 text-xs text-slate-400">
+        <p className="mt-4 text-xs text-slate-600">
           Usuarios de prueba tras `make seed`: admin.demo, docente.demo, alumno.demo,
           tutor.demo — contraseña: aula-local-dev.
         </p>

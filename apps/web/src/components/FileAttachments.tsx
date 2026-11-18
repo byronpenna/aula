@@ -1,10 +1,10 @@
-import { useRef, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { apiClient } from "../lib/apiClient";
 import { downloadFile } from "../lib/download";
 import type { FileAttachment } from "../lib/types";
 import { ErrorState, LoadingState } from "./States";
-import { DownloadIcon } from "./icons";
+import { DownloadIcon, UploadIcon } from "./icons";
 
 interface Props {
   queryKey: QueryKey;
@@ -40,6 +40,8 @@ export function FileAttachments({
     enabled,
   });
 
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+
   const uploadMutation = useMutation({
     mutationFn: async (file: globalThis.File) => {
       const formData = new FormData();
@@ -49,13 +51,17 @@ export function FileAttachments({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey });
       if (inputRef.current) inputRef.current.value = "";
+      setSelectedName(null);
       onUploaded?.();
     },
   });
 
   function onFileSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (file) uploadMutation.mutate(file);
+    if (file) {
+      setSelectedName(file.name);
+      uploadMutation.mutate(file);
+    }
   }
 
   return (
@@ -84,15 +90,28 @@ export function FileAttachments({
         </ul>
       )}
       {uploadUrl && (
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploadMutation.isPending}
+            className="focus-ring inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 disabled:opacity-60"
+          >
+            <UploadIcon className="h-4 w-4" />
+            Adjuntar archivo
+          </button>
           <input
             ref={inputRef}
             type="file"
             onChange={onFileSelected}
             disabled={uploadMutation.isPending}
-            className="text-sm"
+            className="hidden"
           />
-          {uploadMutation.isPending && <p className="text-xs text-slate-500">Subiendo…</p>}
+          {uploadMutation.isPending && selectedName && (
+            <p className="max-w-[14rem] truncate text-xs text-slate-500" title={selectedName}>
+              Subiendo {selectedName}…
+            </p>
+          )}
           {uploadMutation.isError && <ErrorState error={uploadMutation.error} />}
         </div>
       )}

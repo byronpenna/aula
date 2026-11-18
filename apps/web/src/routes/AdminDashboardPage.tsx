@@ -5,6 +5,7 @@ import type { AcademicYear, Course, GradeLevel, Permissions, Section, Subject } 
 import { ErrorState, ForbiddenState, LoadingState } from "../components/States";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { MetricCard } from "../components/MetricCard";
+import { ChevronRightIcon } from "../components/icons";
 
 // Mismas query keys que AcademicsAdminPage.tsx: la caché de React Query se comparte
 // al navegar entre el dashboard y el módulo de Academia, sin pedir el dato dos veces.
@@ -12,13 +13,12 @@ function useCount<T>(key: string, url: string) {
   return useQuery<T[]>({ queryKey: [key], queryFn: async () => (await apiClient.get(url)).data });
 }
 
-const QUICK_LINKS: { label: string; tab: string }[] = [
+const CATALOG_QUICK_LINKS: { label: string; tab: string }[] = [
   { label: "Nuevo año académico", tab: "years" },
   { label: "Nuevo grado", tab: "grades" },
   { label: "Nueva materia", tab: "subjects" },
   { label: "Nueva sección", tab: "sections" },
   { label: "Nuevo curso", tab: "courses" },
-  { label: "Gestionar inscripciones", tab: "enrollments" },
 ];
 
 export function AdminDashboardPage() {
@@ -90,9 +90,19 @@ export function AdminDashboardPage() {
       </div>
 
       <section className="rounded-xl border border-brand-100 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-brand-900">Accesos rápidos</h2>
+        <Link
+          to="/admin/academics?tab=enrollments"
+          className="focus-ring flex items-center justify-between gap-3 rounded-lg bg-brand-600 px-4 py-3 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          Gestionar inscripciones
+          <ChevronRightIcon className="h-4 w-4" />
+        </Link>
+
+        <h2 className="mt-4 mb-2 text-xs font-semibold uppercase tracking-wide text-brand-700">
+          Crear en el catálogo académico
+        </h2>
         <div className="flex flex-wrap gap-2">
-          {QUICK_LINKS.map((link) => (
+          {CATALOG_QUICK_LINKS.map((link) => (
             <Link
               key={link.tab}
               to={`/admin/academics?tab=${link.tab}`}
