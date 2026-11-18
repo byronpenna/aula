@@ -58,6 +58,16 @@ def archive_rubric(
     return grading_service.set_rubric_status(db, current, rubric_id, "archived")
 
 
+@router.delete("/rubrics/{rubric_id}", status_code=204, response_model=None)
+def delete_rubric(
+    rubric_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> None:
+    grading_service.delete_rubric(db, current, rubric_id, request.state.request_id)
+
+
 @router.post("/rubrics/{rubric_id}/activate", response_model=RubricOut)
 def activate_rubric(
     rubric_id: uuid.UUID,

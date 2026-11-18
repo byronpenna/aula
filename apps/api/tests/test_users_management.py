@@ -51,6 +51,16 @@ def test_admin_can_create_user_local_and_login(db_session, client, unique_suffix
     )
     assert login_resp.status_code == 200, login_resp.text
 
+    # El login por sí solo no probaba el bug real: sin `cognito_sub` seteado en
+    # la cuenta nueva, `local_login` emitía igual un token 200 (cae a
+    # `str(user.id)` como sub), pero cualquier request autenticado después
+    # fallaba con 401 "El usuario no existe o está inactivo." porque
+    # `get_current_user` busca por `cognito_sub` en DB, que seguía en None.
+    token = login_resp.json()["access_token"]
+    me_resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_resp.status_code == 200, me_resp.text
+    assert me_resp.json()["display_name"] == "Docente Nuevo"
+
 
 def test_create_user_rejects_duplicate_username(db_session, client, unique_suffix):
     f.ensure_role_catalog(db_session)

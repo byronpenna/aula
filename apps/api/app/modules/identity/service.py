@@ -146,6 +146,14 @@ def create_user(
                 password_hash=hash_password(payload.password),
             )
         )
+        # Sin esto, `local_login` emite el token con `sub=str(user.id)` (su
+        # fallback cuando cognito_sub es None) pero `get_current_user` busca por
+        # `cognito_sub` en DB, que nunca coincide con ese id: cualquier cuenta
+        # creada desde aquí en local podía loguearse (POST /auth/local/token
+        # responde 200) pero la primera request autenticada después fallaba con
+        # "El usuario no existe o está inactivo." Mismo convenio que
+        # `scripts/seed.py::ensure_user_with_login`.
+        user.cognito_sub = f"local|{payload.username}"
     else:
         user.cognito_sub = cognito_admin.admin_create_user(
             settings,

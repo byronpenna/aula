@@ -1,7 +1,18 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient, ApiError } from "../lib/apiClient";
-import type { Course, GuardianLink, Permissions, StudentDetail, StudentPaymentPlan } from "../lib/types";
+import type {
+  Course,
+  CriterionGrade,
+  GradingPeriod,
+  GuardianLink,
+  Permissions,
+  Rubric,
+  RubricCriterion,
+  StudentDetail,
+  StudentPaymentPlan,
+} from "../lib/types";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumbs } from "../components/Breadcrumbs";
@@ -9,6 +20,7 @@ import { StudentAvatar } from "../components/StudentAvatar";
 import { WhatsAppIcon } from "../components/icons";
 import { formatMoney, formatMonth } from "../lib/money";
 import { EFFECTIVE_STATUS_CLASS, EFFECTIVE_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "../lib/billing";
+import { GradeConsultaView, pickDefaultPeriodId } from "../components/CourseGradesSection";
 
 // wa.me solo acepta dígitos (con código de país, sin "+" ni espacios/guiones);
 // el teléfono se guarda tal cual lo ingresó quien lo editó (ver
@@ -116,10 +128,106 @@ export function StudentDetailPage() {
         )}
       </div>
 
+      {studentId && courses.data && courses.data.length > 0 && (
+        <StudentGradesSection studentId={studentId} courses={courses.data} />
+      )}
+
       {studentId && (
         <StudentGuardiansSection studentId={studentId} canManageGuardians={canManageGuardians} />
       )}
       {studentId && <StudentPaymentSection studentId={studentId} />}
+    </div>
+  );
+}
+
+// Notas del alumno, una tarjeta por curso en el que está inscrito (sección
+// nueva, SOLO LECTURA a propósito, mismo criterio que StudentPaymentSection
+// más abajo): editar notas sigue viviendo únicamente en la pestaña "Notas" de
+// CourseDetailPage.tsx (CourseGradesSection), con el permiso grade:record —
+// aquí nunca se expone la cuadrícula, ni siquiera a quien administra. El
+// propio backend de /courses/:id/grading-periods/:period/grades ya filtra a
+// solo lo publicado para alumno/tutor; para quien sí ve borradores (staff del
+// curso) igual se filtra aquí a este alumno puntual, nunca a toda la clase.
+function StudentGradesSection({ studentId, courses }: { studentId: string; courses: Course[] }) {
+  return (
+    <div>
+      <h2 className="mb-3 text-base font-semibold text-brand-900">Notas</h2>
+      <div className="space-y-3">
+        {courses.map((course) => (
+          <StudentCourseGradesCard key={course.id} studentId={studentId} course={course} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StudentCourseGradesCard({ studentId, course }: { studentId: string; course: Course }) {
+  const courseName = course.name ?? "Curso sin nombre asignado";
+
+  const periods = useQuery<GradingPeriod[]>({
+    queryKey: ["grading-periods"],
+    queryFn: async () => (await apiClient.get("/grading-periods")).data,
+  });
+  const eligiblePeriods =
+    periods.data?.filter((p) => p.academic_year_id === course.academic_year_id) ?? [];
+  const [periodId, setPeriodId] = useState("");
+  const activePeriodId = periodId || pickDefaultPeriodId(eligiblePeriods);
+
+  const rubric = useQuery<Rubric | null>({
+    queryKey: ["courses", course.id, "grading-periods", activePeriodId, "rubric"],
+    queryFn: async () =>
+      (await apiClient.get(`/courses/${course.id}/grading-periods/${activePeriodId}/rubric`)).data,
+    enabled: Boolean(activePeriodId),
+  });
+  const criteria = useQuery<RubricCriterion[]>({
+    queryKey: ["rubric-criteria", rubric.data?.id],
+    queryFn: async () => (await apiClient.get(`/rubrics/${rubric.data!.id}/criteria`)).data,
+    enabled: Boolean(rubric.data),
+  });
+  const grades = useQuery<CriterionGrade[]>({
+    queryKey: ["courses", course.id, "grading-periods", activePeriodId, "grades"],
+    queryFn: async () =>
+      (await apiClient.get(`/courses/${course.id}/grading-periods/${activePeriodId}/grades`)).data,
+    enabled: Boolean(activePeriodId),
+  });
+
+  if (periods.isLoading) return <LoadingState label="Cargando períodos…" />;
+  if (periods.error) return <ErrorState error={periods.error} />;
+  if (eligiblePeriods.length === 0) return null;
+
+  const ownGrades = (grades.data ?? []).filter((g) => g.student_id === studentId);
+
+  return (
+    <div className="rounded-xl border border-brand-100 bg-white p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-brand-900">{courseName}</h3>
+        <label className="flex items-center gap-2 text-xs text-brand-700">
+          Período
+          <select
+            value={activePeriodId}
+            onChange={(e) => setPeriodId(e.target.value)}
+            className="focus-ring rounded-md border border-slate-300 px-2 py-1 text-xs"
+          >
+            {eligiblePeriods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {(rubric.isLoading || criteria.isLoading || grades.isLoading) && (
+        <LoadingState label="Cargando notas…" />
+      )}
+      {rubric.error && <ErrorState error={rubric.error} />}
+      {criteria.error && <ErrorState error={criteria.error} />}
+      {grades.error && <ErrorState error={grades.error} />}
+      {!rubric.isLoading && !rubric.error && !rubric.data && (
+        <p className="text-sm text-slate-500">Todavía no hay notas publicadas para este período.</p>
+      )}
+      {rubric.data && criteria.data && (
+        <GradeConsultaView criteria={criteria.data} grades={ownGrades} isGuardian={false} />
+      )}
     </div>
   );
 }

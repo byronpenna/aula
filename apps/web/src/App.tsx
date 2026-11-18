@@ -5,6 +5,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { LoginPage } from "./routes/LoginPage";
 import { CallbackPage } from "./routes/CallbackPage";
 import { AppShell } from "./routes/AppShell";
+import { MessagesPage } from "./routes/MessagesPage";
 import { HomePage } from "./routes/HomePage";
 import { CoursesPage } from "./routes/CoursesPage";
 import { CourseDetailPage } from "./routes/CourseDetailPage";
@@ -64,6 +65,7 @@ function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/mensajes" element={<MessagesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/assignments/:assignmentId" element={<AssignmentDetailPage />} />
               <Route path="/books" element={<BooksPage />} />

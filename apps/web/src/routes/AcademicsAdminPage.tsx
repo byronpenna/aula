@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiClient } from "../lib/apiClient";
 import { formatDateOnly, formatTimeOnly } from "../lib/dates";
 import type {
@@ -15,6 +15,8 @@ import type {
   GradeLevel,
   GradingPeriod,
   Permissions,
+  Rubric,
+  RubricCriterion,
   Section,
   StudentProfile,
   Subject,
@@ -24,7 +26,7 @@ import type {
 import { ErrorState, ForbiddenState, LoadingState } from "../components/States";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { StatusBadge } from "../components/StatusBadge";
-import { PencilIcon } from "../components/icons";
+import { CloseIcon, PencilIcon } from "../components/icons";
 import { DatePicker } from "../components/DatePicker";
 
 // Panel de administración académica: pestañas horizontales dentro de un mismo
@@ -940,7 +942,7 @@ function GradeSubjectsPanel({ gradeLevel }: { gradeLevel: GradeLevel }) {
     queryKey: ["teachers"],
     queryFn: async () => (await apiClient.get("/teachers")).data,
   });
-  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [detailRowId, setDetailRowId] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -1043,20 +1045,16 @@ function GradeSubjectsPanel({ gradeLevel }: { gradeLevel: GradeLevel }) {
                 <SubjectGradeLevelRow
                   key={row.id}
                   row={row}
-                  gradeLevel={gradeLevel}
                   subjectName={subjectName}
                   yearLabel={yearLabel}
-                  sections={sections.data ?? []}
-                  courses={courses.data ?? []}
-                  teachers={teachers.data ?? []}
-                  expanded={expandedRowId === row.id}
-                  onToggleExpanded={() =>
-                    setExpandedRowId((id) => (id === row.id ? null : row.id))
+                  linkedCourseCount={
+                    courses.data?.filter((course) => course.subject_grade_level_id === row.id)
+                      .length ?? 0
                   }
+                  onOpenDetail={() => setDetailRowId(row.id)}
                   statusMutationPending={statusMutation.isPending}
                   onArchive={() => statusMutation.mutate({ id: row.id, action: "archive" })}
                   onActivate={() => statusMutation.mutate({ id: row.id, action: "activate" })}
-                  onCourseCreated={() => queryClient.invalidateQueries({ queryKey: ["courses"] })}
                 />
               ))}
             </tbody>
@@ -1064,6 +1062,25 @@ function GradeSubjectsPanel({ gradeLevel }: { gradeLevel: GradeLevel }) {
         </div>
       )}
       {statusMutation.isError && <ErrorState error={statusMutation.error} />}
+
+      {detailRowId &&
+        (() => {
+          const detailRow = rows.find((row) => row.id === detailRowId);
+          if (!detailRow) return null;
+          return (
+            <SubjectDetailModal
+              row={detailRow}
+              gradeLevel={gradeLevel}
+              subjectName={subjectName}
+              yearLabel={yearLabel}
+              sections={sections.data ?? []}
+              courses={courses.data ?? []}
+              teachers={teachers.data ?? []}
+              onCourseCreated={() => queryClient.invalidateQueries({ queryKey: ["courses"] })}
+              onClose={() => setDetailRowId(null)}
+            />
+          );
+        })()}
     </div>
   );
 }
@@ -1090,18 +1107,61 @@ type GradeSubjectCourseForm = z.infer<typeof gradeSubjectCourseSchema>;
 
 function SubjectGradeLevelRow({
   row,
+  subjectName,
+  yearLabel,
+  linkedCourseCount,
+  onOpenDetail,
+  statusMutationPending,
+  onArchive,
+  onActivate,
+}: {
+  row: SubjectGradeLevel;
+  subjectName: (id: string) => string;
+  yearLabel: (id: string) => string;
+  linkedCourseCount: number;
+  onOpenDetail: () => void;
+  statusMutationPending: boolean;
+  onArchive: () => void;
+  onActivate: () => void;
+}) {
+  return (
+    <tr className="border-b border-slate-100">
+      <td className={td}>{subjectName(row.subject_id)}</td>
+      <td className={td}>{yearLabel(row.academic_year_id)}</td>
+      <td className={td}>
+        <StatusBadge status={row.status} />
+      </td>
+      <td className={`${td} space-x-2 whitespace-nowrap`}>
+        <button type="button" onClick={onOpenDetail} className={rowActionBtn}>
+          Ver cursos y rúbrica ({linkedCourseCount})
+        </button>
+        <ArchiveActivateButtons
+          status={row.status}
+          disabled={statusMutationPending}
+          onArchive={onArchive}
+          onActivate={onActivate}
+        />
+      </td>
+    </tr>
+  );
+}
+
+// Cuadro modal con el detalle de una materia-grado (sección nueva, usabilidad):
+// antes esto vivía como una fila expandida dentro de la misma tabla, anidada
+// dos niveles (grado -> materia -> cursos/rúbrica), lo que lo hacía fácil de
+// pasar por alto. Un cuadro modal con dos secciones claramente tituladas
+// ("Cursos vinculados" y "Rúbrica de evaluación") es más fácil de identificar
+// de un vistazo que una fila más dentro de una tabla ya larga.
+function SubjectDetailModal({
+  row,
   gradeLevel,
   subjectName,
   yearLabel,
   sections,
   courses,
   teachers,
-  expanded,
-  onToggleExpanded,
-  statusMutationPending,
-  onArchive,
-  onActivate,
   onCourseCreated,
+  onClose,
 }: {
   row: SubjectGradeLevel;
   gradeLevel: GradeLevel;
@@ -1110,13 +1170,17 @@ function SubjectGradeLevelRow({
   sections: Section[];
   courses: Course[];
   teachers: Teacher[];
-  expanded: boolean;
-  onToggleExpanded: () => void;
-  statusMutationPending: boolean;
-  onArchive: () => void;
-  onActivate: () => void;
   onCourseCreated: () => void;
+  onClose: () => void;
 }) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const [creating, setCreating] = useState(false);
   const linkedCourses = courses.filter((course) => course.subject_grade_level_id === row.id);
   const eligibleSections = sections.filter(
@@ -1157,28 +1221,40 @@ function SubjectGradeLevelRow({
   });
 
   return (
-    <>
-      <tr className="border-b border-slate-100">
-        <td className={td}>{subjectName(row.subject_id)}</td>
-        <td className={td}>{yearLabel(row.academic_year_id)}</td>
-        <td className={td}>
-          <StatusBadge status={row.status} />
-        </td>
-        <td className={`${td} space-x-2 whitespace-nowrap`}>
-          <button type="button" onClick={onToggleExpanded} className={rowActionBtn}>
-            {expanded ? "Cerrar" : `Cursos (${linkedCourses.length})`}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-brand-100 p-4">
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-semibold text-brand-900">
+              {subjectName(row.subject_id)}
+            </p>
+            <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+              {gradeLevel.name} · {yearLabel(row.academic_year_id)}
+              <StatusBadge status={row.status} />
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Cerrar"
+            aria-label="Cerrar"
+            className="focus-ring shrink-0 rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-100"
+          >
+            <CloseIcon />
           </button>
-          <ArchiveActivateButtons
-            status={row.status}
-            disabled={statusMutationPending}
-            onArchive={onArchive}
-            onActivate={onActivate}
-          />
-        </td>
-      </tr>
-      {expanded && (
-        <tr className="border-b border-slate-100 bg-brand-50/40">
-          <td colSpan={4} className="space-y-2 p-3">
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+          <section>
+            <h3 className="mb-2 text-sm font-semibold text-brand-900">
+              Cursos vinculados ({linkedCourses.length})
+            </h3>
             {linkedCourses.length === 0 ? (
               <p className="text-xs text-slate-500">
                 Todavía no hay cursos de {subjectName(row.subject_id)} para este grado/año.
@@ -1217,82 +1293,395 @@ function SubjectGradeLevelRow({
               </div>
             )}
 
-            {creating ? (
-              <form
-                onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-                className="grid gap-2 sm:grid-cols-4"
-                noValidate
-              >
-                <Field label="Sección" error={errors.section_id?.message}>
-                  <select className={inputClass} {...register("section_id")}>
-                    <option value="">Selecciona…</option>
-                    {eligibleSections.map((section) => (
-                      <option key={section.id} value={section.id}>
-                        {gradeLevel.name} "{section.name}"
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Fecha de inicio" error={errors.starts_on?.message}>
-                  <Controller
-                    control={control}
-                    name="starts_on"
-                    render={({ field }) => (
-                      <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
-                    )}
-                  />
-                </Field>
-                <Field label="Fecha de fin" error={errors.ends_on?.message}>
-                  <Controller
-                    control={control}
-                    name="ends_on"
-                    render={({ field }) => (
-                      <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
-                    )}
-                  />
-                </Field>
-                <Field label="Modalidad" error={errors.modality?.message}>
-                  <select className={inputClass} {...register("modality")}>
-                    {COURSE_MODALITY_OPTIONS.map((modality) => (
-                      <option key={modality} value={modality}>
-                        {COURSE_MODALITY_LABELS[modality]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                {eligibleSections.length === 0 && (
-                  <p className="text-xs text-slate-500 sm:col-span-4">
-                    No hay secciones de {gradeLevel.name} para el año de esta materia; crea una en
-                    la pestaña "Secciones" primero.
-                  </p>
-                )}
-                <div className="flex items-end gap-2 sm:col-span-4">
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || eligibleSections.length === 0}
-                    className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-                  >
-                    Crear curso
-                  </button>
-                  <button type="button" onClick={() => setCreating(false)} className={rowActionBtn}>
-                    Cancelar
-                  </button>
-                </div>
-                {createMutation.isError && (
-                  <div className="sm:col-span-4">
-                    <ErrorState error={createMutation.error} />
+            <div className="mt-2">
+              {creating ? (
+                <form
+                  onSubmit={handleSubmit((values) => createMutation.mutate(values))}
+                  className="grid gap-2 sm:grid-cols-4"
+                  noValidate
+                >
+                  <Field label="Sección" error={errors.section_id?.message}>
+                    <select className={inputClass} {...register("section_id")}>
+                      <option value="">Selecciona…</option>
+                      {eligibleSections.map((section) => (
+                        <option key={section.id} value={section.id}>
+                          {gradeLevel.name} "{section.name}"
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Fecha de inicio" error={errors.starts_on?.message}>
+                    <Controller
+                      control={control}
+                      name="starts_on"
+                      render={({ field }) => (
+                        <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+                      )}
+                    />
+                  </Field>
+                  <Field label="Fecha de fin" error={errors.ends_on?.message}>
+                    <Controller
+                      control={control}
+                      name="ends_on"
+                      render={({ field }) => (
+                        <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+                      )}
+                    />
+                  </Field>
+                  <Field label="Modalidad" error={errors.modality?.message}>
+                    <select className={inputClass} {...register("modality")}>
+                      {COURSE_MODALITY_OPTIONS.map((modality) => (
+                        <option key={modality} value={modality}>
+                          {COURSE_MODALITY_LABELS[modality]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  {eligibleSections.length === 0 && (
+                    <p className="text-xs text-slate-500 sm:col-span-4">
+                      No hay secciones de {gradeLevel.name} para el año de esta materia; crea una
+                      en la pestaña "Secciones" primero.
+                    </p>
+                  )}
+                  <div className="flex items-end gap-2 sm:col-span-4">
+                    <button
+                      type="submit"
+                      disabled={isSubmitting || eligibleSections.length === 0}
+                      className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                    >
+                      Crear curso
+                    </button>
+                    <button type="button" onClick={() => setCreating(false)} className={rowActionBtn}>
+                      Cancelar
+                    </button>
                   </div>
-                )}
-              </form>
+                  {createMutation.isError && (
+                    <div className="sm:col-span-4">
+                      <ErrorState error={createMutation.error} />
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <button type="button" onClick={() => setCreating(true)} className={rowActionBtn}>
+                  + Nuevo curso
+                </button>
+              )}
+            </div>
+          </section>
+
+          <section className="border-t border-brand-100 pt-4">
+            <RubricPanel subjectGradeLevelId={row.id} academicYearId={row.academic_year_id} />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Rúbrica de evaluación de esta materia-grado (sección nueva, notas): vive
+// aquí y no como pestaña aparte del módulo, igual que los cursos vinculados
+// arriba (ver el comentario de GradeSubjectsPanel) — cuelga de la misma fila
+// de SubjectGradeLevel, una rúbrica por período. La escala total es la suma
+// de los `max_points` de los criterios activos, nunca un "sobre 10"/"sobre
+// 100" fijo (docs/ASSUMPTIONS.md).
+// El Salvador califica sobre 100 (docs/ASSUMPTIONS.md): la suma de los
+// criterios activos nunca puede superarlo. El backend es quien de verdad lo
+// exige (grading/service.py::_require_rubric_total_within_limit); esto es
+// solo para que el error no sorprenda recién al enviar el formulario.
+const MAX_RUBRIC_TOTAL_POINTS = 100;
+
+const criterionSchema = z.object({
+  name: z.string().min(1, "Requerido."),
+  max_points: z
+    .string()
+    .min(1, "Requerido.")
+    .refine((v) => Number(v) > 0, "Debe ser mayor que 0.")
+    .refine((v) => Number(v) <= MAX_RUBRIC_TOTAL_POINTS, "No puede ser mayor a 100."),
+});
+type CriterionForm = z.infer<typeof criterionSchema>;
+
+function RubricPanel({
+  subjectGradeLevelId,
+  academicYearId,
+}: {
+  subjectGradeLevelId: string;
+  academicYearId: string;
+}) {
+  const queryClient = useQueryClient();
+  const periods = useQuery<GradingPeriod[]>({
+    queryKey: ["grading-periods"],
+    queryFn: async () => (await apiClient.get("/grading-periods")).data,
+  });
+  const eligiblePeriods = periods.data?.filter((p) => p.academic_year_id === academicYearId) ?? [];
+  const [periodId, setPeriodId] = useState<string>("");
+  const activePeriodId = periodId || eligiblePeriods[0]?.id || "";
+
+  const rubrics = useQuery<Rubric[]>({
+    queryKey: ["subject-grade-level-rubrics", subjectGradeLevelId],
+    queryFn: async () =>
+      (await apiClient.get(`/subject-grade-levels/${subjectGradeLevelId}/rubrics`)).data,
+  });
+  const rubric = rubrics.data?.find((r) => r.grading_period_id === activePeriodId) ?? null;
+
+  const criteria = useQuery<RubricCriterion[]>({
+    queryKey: ["rubric-criteria", rubric?.id],
+    queryFn: async () => (await apiClient.get(`/rubrics/${rubric!.id}/criteria`)).data,
+    enabled: rubric !== null,
+  });
+
+  const invalidateRubrics = () =>
+    queryClient.invalidateQueries({ queryKey: ["subject-grade-level-rubrics", subjectGradeLevelId] });
+  const invalidateCriteria = () =>
+    queryClient.invalidateQueries({ queryKey: ["rubric-criteria", rubric?.id] });
+
+  const createRubricMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post("/rubrics", {
+          subject_grade_level_id: subjectGradeLevelId,
+          grading_period_id: activePeriodId,
+        })
+      ).data,
+    onSuccess: invalidateRubrics,
+  });
+
+  const rubricStatusMutation = useMutation({
+    mutationFn: async (action: "archive" | "activate") =>
+      (await apiClient.post(`/rubrics/${rubric!.id}/${action}`)).data,
+    onSuccess: invalidateRubrics,
+  });
+
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteRubricMutation = useMutation({
+    mutationFn: async () => (await apiClient.delete(`/rubrics/${rubric!.id}`)).data,
+    onSuccess: () => {
+      setConfirmingDelete(false);
+      invalidateRubrics();
+    },
+  });
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<CriterionForm>({ resolver: zodResolver(criterionSchema) });
+
+  const activeCriteria = criteria.data?.filter((c) => c.status === "active") ?? [];
+  const totalPoints = activeCriteria.reduce((sum, c) => sum + Number(c.max_points), 0);
+  const remainingPoints = Math.max(0, MAX_RUBRIC_TOTAL_POINTS - totalPoints);
+
+  const addCriterionMutation = useMutation({
+    mutationFn: async (values: CriterionForm) =>
+      (
+        await apiClient.post(`/rubrics/${rubric!.id}/criteria`, {
+          name: values.name,
+          max_points: values.max_points,
+          sort_order: criteria.data?.length ?? 0,
+        })
+      ).data,
+    onSuccess: () => {
+      invalidateCriteria();
+      reset();
+    },
+  });
+
+  function onSubmitCriterion(values: CriterionForm) {
+    if (Number(values.max_points) > remainingPoints) {
+      setError("max_points", {
+        message: `Solo quedan ${remainingPoints} puntos disponibles en esta rúbrica (escala sobre 100).`,
+      });
+      return;
+    }
+    addCriterionMutation.mutate(values);
+  }
+
+  const criterionStatusMutation = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "archive" | "activate" }) =>
+      (await apiClient.post(`/rubrics/criteria/${id}/${action}`)).data,
+    onSuccess: invalidateCriteria,
+  });
+
+  if (periods.isLoading) return <LoadingState label="Cargando períodos…" />;
+  if (eligiblePeriods.length === 0) {
+    return (
+      <>
+        <h3 className="mb-2 text-sm font-semibold text-brand-900">Rúbrica de evaluación</h3>
+        <p className="text-xs text-slate-500">
+          Crea al menos un período (pestaña "Períodos") para este año académico antes de definir
+          una rúbrica.
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-brand-900">Rúbrica de evaluación</h3>
+        <Field label="Período">
+          <select
+            className={inputClass}
+            value={activePeriodId}
+            onChange={(e) => setPeriodId(e.target.value)}
+          >
+            {eligiblePeriods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      {rubrics.isLoading && <LoadingState label="Cargando rúbrica…" />}
+      {rubrics.error && <ErrorState error={rubrics.error} />}
+
+      {!rubrics.isLoading && !rubric && (
+        <div>
+          <p className="mb-2 text-xs text-slate-500">Todavía no hay rúbrica para este período.</p>
+          <button
+            type="button"
+            onClick={() => createRubricMutation.mutate()}
+            disabled={createRubricMutation.isPending}
+            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          >
+            Crear rúbrica para este período
+          </button>
+          {createRubricMutation.isError && <ErrorState error={createRubricMutation.error} />}
+        </div>
+      )}
+
+      {rubric && (
+        <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <StatusBadge status={rubric.status} />
+            <ArchiveActivateButtons
+              status={rubric.status}
+              disabled={rubricStatusMutation.isPending}
+              onArchive={() => rubricStatusMutation.mutate("archive")}
+              onActivate={() => rubricStatusMutation.mutate("activate")}
+            />
+            {confirmingDelete ? (
+              <>
+                <span className="text-xs text-slate-600">¿Eliminar esta rúbrica?</span>
+                <button
+                  type="button"
+                  onClick={() => deleteRubricMutation.mutate()}
+                  disabled={deleteRubricMutation.isPending}
+                  className="focus-ring rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  Sí, eliminar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  className={rowActionBtn}
+                >
+                  Cancelar
+                </button>
+              </>
             ) : (
-              <button type="button" onClick={() => setCreating(true)} className={rowActionBtn}>
-                + Nuevo curso
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="focus-ring rounded-md border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+              >
+                Eliminar rúbrica
               </button>
             )}
-          </td>
-        </tr>
+          </div>
+          {deleteRubricMutation.isError && <ErrorState error={deleteRubricMutation.error} />}
+
+          {criteria.isLoading && <LoadingState label="Cargando criterios…" />}
+          {criteria.error && <ErrorState error={criteria.error} />}
+          {criteria.data && criteria.data.length === 0 && (
+            <p className="mb-2 text-xs text-slate-500">Esta rúbrica todavía no tiene criterios.</p>
+          )}
+          {criteria.data && criteria.data.length > 0 && (
+            <div className="mb-2 overflow-x-auto">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr className="border-b border-brand-100">
+                    <th className={th}>Criterio</th>
+                    <th className={th}>Puntaje máximo</th>
+                    <th className={th}>Estado</th>
+                    <th className={th}>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {criteria.data.map((criterion) => (
+                    <tr key={criterion.id} className="border-b border-slate-100">
+                      <td className={td}>{criterion.name}</td>
+                      <td className={td}>{criterion.max_points}</td>
+                      <td className={td}>
+                        <StatusBadge status={criterion.status} />
+                      </td>
+                      <td className={td}>
+                        <ArchiveActivateButtons
+                          status={criterion.status}
+                          disabled={criterionStatusMutation.isPending}
+                          onArchive={() =>
+                            criterionStatusMutation.mutate({ id: criterion.id, action: "archive" })
+                          }
+                          onActivate={() =>
+                            criterionStatusMutation.mutate({ id: criterion.id, action: "activate" })
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-xs text-slate-500">
+                Escala total (criterios activos): {totalPoints} puntos.
+              </p>
+            </div>
+          )}
+
+          {remainingPoints === 0 ? (
+            <p className="text-xs text-slate-500">
+              Esta rúbrica ya alcanzó el máximo de {MAX_RUBRIC_TOTAL_POINTS} puntos entre sus
+              criterios activos. Archiva o reduce uno para agregar otro.
+            </p>
+          ) : (
+            <form
+              onSubmit={handleSubmit(onSubmitCriterion)}
+              className="grid gap-2 sm:grid-cols-3"
+              noValidate
+            >
+            <Field label="Nombre del criterio" error={errors.name?.message}>
+              <input className={inputClass} {...register("name")} />
+            </Field>
+            <Field
+              label={`Puntaje máximo (quedan ${remainingPoints} de 100)`}
+              error={errors.max_points?.message}
+            >
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max={MAX_RUBRIC_TOTAL_POINTS}
+                className={inputClass}
+                {...register("max_points")}
+              />
+            </Field>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={isSubmitting || addCriterionMutation.isPending}
+                className="focus-ring w-full rounded-md border border-brand-200 px-3 py-1.5 text-xs font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-60"
+              >
+                + Agregar criterio
+              </button>
+            </div>
+            </form>
+          )}
+          {addCriterionMutation.isError && <ErrorState error={addCriterionMutation.error} />}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -2087,6 +2476,9 @@ function CourseRows({
           <StatusBadge status={course.status} />
         </td>
         <td className={`${td} space-x-2 whitespace-nowrap`}>
+          <Link to={`/courses/${course.id}?tab=mensajes`} className={rowActionBtn}>
+            Mensajes del grupo
+          </Link>
           <button type="button" onClick={onToggleExpanded} className={rowActionBtn}>
             {expanded ? "Cerrar" : "Gestionar"}
           </button>

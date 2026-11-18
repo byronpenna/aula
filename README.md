@@ -39,6 +39,9 @@ Usuarios de prueba (contraseña `aula-local-dev` para todos, login local en
 | `alumno.demo` | student |
 | `tutor.demo` | guardian |
 
+Usuario: ivonne.reyes
+Contraseña: vZ9bt5JBSij8QJ
+
 - Usuario: admin.sitio
 - Contraseña: aula-local-dev
 

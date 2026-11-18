@@ -115,6 +115,80 @@ def set_rubric_status(
     return rubric
 
 
+def delete_rubric(
+    db: Session,
+    current: CurrentMembership,
+    rubric_id: uuid.UUID,
+    request_id: str | None,
+) -> None:
+    """Borrado real, no archivado (a diferencia del resto del catálogo
+    académico): solo tiene sentido mientras la rúbrica no tiene ninguna nota
+    cargada todavía (ver `has_any_grade_for_rubric`); si ya hay notas, aunque
+    sea en borrador, se rechaza y se indica archivar en su lugar — borrar en
+    ese punto se llevaría notas reales de alumnos sin dejar rastro, rompiendo
+    el mismo principio de historial inmutable que `CriterionGradeRevision`."""
+    rubric = grading_repo.get_rubric(db, current.school_id, rubric_id)
+    if rubric is None:
+        raise NotFoundError("La rúbrica indicada no existe en este colegio.")
+    if grading_repo.has_any_grade_for_rubric(db, current.school_id, rubric_id):
+        raise UnprocessableError(
+            "No se puede eliminar: ya hay notas registradas contra esta rúbrica. "
+            "Archívala en vez de eliminarla."
+        )
+
+    for criterion in grading_repo.list_criteria_for_rubric(db, current.school_id, rubric_id):
+        db.delete(criterion)
+    db.flush()  # fuerza los DELETE de los criterios antes del de la rúbrica (FK)
+    db.delete(rubric)
+    identity_service.record_audit_event(
+        db,
+        school_id=current.school_id,
+        actor_id=current.membership.user_id,
+        action="rubric.delete",
+        target_type="rubric",
+        target_id=str(rubric_id),
+        request_id=request_id,
+    )
+    db.commit()
+
+
+# Tope nacional de la escala de notas (sección "Riesgos conocidos" de
+# docs/IMPLEMENTATION_STATUS.md: la escala total es la suma de los max_points
+# de los criterios activos). El Salvador califica sobre 100, así que esa suma
+# nunca puede superarlo — se valida acá, no solo en el formulario del
+# frontend, para que tampoco se pueda romper por API directa.
+MAX_RUBRIC_TOTAL_POINTS = Decimal("100")
+
+
+def _active_criteria_total(
+    db: Session,
+    school_id: uuid.UUID,
+    rubric_id: uuid.UUID,
+    *,
+    exclude_criterion_id: uuid.UUID | None = None,
+) -> Decimal:
+    criteria = grading_repo.list_criteria_for_rubric(db, school_id, rubric_id)
+    total = Decimal("0")
+    for criterion in criteria:
+        if criterion.status != "active":
+            continue
+        if exclude_criterion_id is not None and criterion.id == exclude_criterion_id:
+            continue
+        total += criterion.max_points
+    return total
+
+
+def _require_rubric_total_within_limit(
+    existing_total: Decimal, incoming_points: Decimal
+) -> None:
+    if existing_total + incoming_points > MAX_RUBRIC_TOTAL_POINTS:
+        raise UnprocessableError(
+            f"La suma de los criterios activos de esta rúbrica no puede superar "
+            f"{MAX_RUBRIC_TOTAL_POINTS} puntos (ya tiene {existing_total} de otros "
+            "criterios activos)."
+        )
+
+
 def add_criterion(
     db: Session,
     current: CurrentMembership,
@@ -128,6 +202,8 @@ def add_criterion(
         raise NotFoundError("La rúbrica indicada no existe en este colegio.")
     if max_points <= 0:
         raise UnprocessableError("max_points debe ser mayor que cero.")
+    existing_total = _active_criteria_total(db, current.school_id, rubric_id)
+    _require_rubric_total_within_limit(existing_total, max_points)
 
     criterion = RubricCriterion(
         school_id=current.school_id,
@@ -151,8 +227,14 @@ def update_criterion(
     criterion = grading_repo.get_criterion(db, current.school_id, criterion_id)
     if criterion is None:
         raise NotFoundError("El criterio indicado no existe en este colegio.")
-    if payload.max_points is not None and payload.max_points <= 0:
-        raise UnprocessableError("max_points debe ser mayor que cero.")
+    if payload.max_points is not None:
+        if payload.max_points <= 0:
+            raise UnprocessableError("max_points debe ser mayor que cero.")
+        if criterion.status == "active":
+            existing_total = _active_criteria_total(
+                db, current.school_id, criterion.rubric_id, exclude_criterion_id=criterion.id
+            )
+            _require_rubric_total_within_limit(existing_total, payload.max_points)
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(criterion, field, value)
@@ -167,6 +249,11 @@ def set_criterion_status(
     criterion = grading_repo.get_criterion(db, current.school_id, criterion_id)
     if criterion is None:
         raise NotFoundError("El criterio indicado no existe en este colegio.")
+    if status == "active" and criterion.status != "active":
+        existing_total = _active_criteria_total(
+            db, current.school_id, criterion.rubric_id, exclude_criterion_id=criterion.id
+        )
+        _require_rubric_total_within_limit(existing_total, criterion.max_points)
     criterion.status = status
     db.commit()
     db.refresh(criterion)

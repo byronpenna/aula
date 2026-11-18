@@ -249,3 +249,138 @@ def test_criterion_from_other_subject_grade_level_rejected(db_session, client, u
         json={"score": "5"},
     )
     assert resp.status_code == 422
+
+
+def test_rubric_criteria_total_capped_at_100(db_session, client, unique_suffix):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    admin, admin_headers = _admin_headers(db_session, school, unique_suffix)
+
+    rubric_resp = client.post(
+        "/api/v1/rubrics",
+        headers=admin_headers,
+        json={
+            "subject_grade_level_id": str(structure["subject_grade_level"].id),
+            "grading_period_id": str(structure["grading_period"].id),
+        },
+    )
+    rubric_id = rubric_resp.json()["id"]
+
+    first = client.post(
+        f"/api/v1/rubrics/{rubric_id}/criteria",
+        headers=admin_headers,
+        json={"name": "Tareas", "max_points": "60", "sort_order": 0},
+    )
+    assert first.status_code == 200, first.text
+
+    # 60 + 50 = 110 > 100: rechazado.
+    over_limit = client.post(
+        f"/api/v1/rubrics/{rubric_id}/criteria",
+        headers=admin_headers,
+        json={"name": "Examen", "max_points": "50", "sort_order": 1},
+    )
+    assert over_limit.status_code == 422
+
+    # 60 + 40 = 100: exacto en el límite, permitido.
+    at_limit = client.post(
+        f"/api/v1/rubrics/{rubric_id}/criteria",
+        headers=admin_headers,
+        json={"name": "Examen", "max_points": "40", "sort_order": 1},
+    )
+    assert at_limit.status_code == 200, at_limit.text
+    second_criterion_id = at_limit.json()["id"]
+
+    # Subir el segundo criterio de 40 a 41 también se pasaría de 100.
+    bump = client.patch(
+        f"/api/v1/rubrics/criteria/{second_criterion_id}",
+        headers=admin_headers,
+        json={"max_points": "41"},
+    )
+    assert bump.status_code == 422
+
+    # Archivar el segundo y crear uno nuevo de 40 sí debe caber (60 archivado no cuenta).
+    archive_first = client.post(
+        f"/api/v1/rubrics/criteria/{first.json()['id']}/archive", headers=admin_headers
+    )
+    assert archive_first.status_code == 200
+
+    third = client.post(
+        f"/api/v1/rubrics/{rubric_id}/criteria",
+        headers=admin_headers,
+        json={"name": "Participación", "max_points": "60", "sort_order": 2},
+    )
+    assert third.status_code == 200, third.text
+
+    # Reactivar el primer criterio (60 pts) ahora sí excede 40 + 60 + 60.
+    reactivate = client.post(
+        f"/api/v1/rubrics/criteria/{first.json()['id']}/activate", headers=admin_headers
+    )
+    assert reactivate.status_code == 422
+
+
+def test_delete_rubric_allowed_before_grades_blocked_after(db_session, client, unique_suffix):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    _, admin_headers = _admin_headers(db_session, school, unique_suffix)
+
+    empty_rubric = client.post(
+        "/api/v1/rubrics",
+        headers=admin_headers,
+        json={
+            "subject_grade_level_id": str(structure["subject_grade_level"].id),
+            "grading_period_id": str(structure["grading_period"].id),
+        },
+    )
+    rubric_id = empty_rubric.json()["id"]
+    delete_resp = client.delete(f"/api/v1/rubrics/{rubric_id}", headers=admin_headers)
+    assert delete_resp.status_code == 204
+
+    # Ya borrada: no puede volver a crearse con el mismo choque de unicidad, prueba
+    # de que la fila realmente desapareció (si solo se hubiera archivado, el POST
+    # de abajo chocaría con 409).
+    recreate = client.post(
+        "/api/v1/rubrics",
+        headers=admin_headers,
+        json={
+            "subject_grade_level_id": str(structure["subject_grade_level"].id),
+            "grading_period_id": str(structure["grading_period"].id),
+        },
+    )
+    assert recreate.status_code == 200, recreate.text
+    # Libera de nuevo el cupo (materia-grado, período) para que _setup_rubric
+    # pueda crear la rúbrica que sí va a terminar con una nota encima.
+    client.delete(f"/api/v1/rubrics/{recreate.json()['id']}", headers=admin_headers)
+
+    rubric_data = _setup_rubric(db_session, school, structure)
+    criterion = rubric_data["criteria"][0]
+    teacher = f.create_user(db_session, display_name="Docente", cognito_sub=f"td-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=teacher, role_codes=["teacher"])
+    f.assign_teacher(db_session, school=school, course=structure["course"], teacher_user=teacher)
+    student_user = f.create_user(db_session, display_name="Alumno", cognito_sub=f"sd-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=student_user, role_codes=["student"])
+    enrolled = f.enroll_student(
+        db_session, school=school, structure=structure, student_user=student_user,
+        student_number=f"ND-{unique_suffix}",
+    )
+    db_session.commit()
+
+    teacher_headers = f.auth_headers(teacher, school_id=school.id)
+    record_resp = client.put(
+        f"/api/v1/courses/{structure['course'].id}/students/{enrolled['profile'].id}"
+        f"/criterion-grades/{criterion.id}",
+        headers=teacher_headers,
+        json={"score": "5"},
+    )
+    assert record_resp.status_code == 200, record_resp.text
+
+    blocked_delete = client.delete(
+        f"/api/v1/rubrics/{rubric_data['rubric'].id}", headers=admin_headers
+    )
+    assert blocked_delete.status_code == 422
+
+    archive_instead = client.post(
+        f"/api/v1/rubrics/{rubric_data['rubric'].id}/archive", headers=admin_headers
+    )
+    assert archive_instead.status_code == 200

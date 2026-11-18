@@ -34,6 +34,7 @@ export function AppShell() {
   const navItems = [
     { to: "/", label: "Inicio", end: true },
     { to: "/courses", label: "Cursos", end: false },
+    ...(roles.includes("student") ? [{ to: "/mensajes", label: "Mensajes", end: false }] : []),
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),

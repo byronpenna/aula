@@ -53,6 +53,7 @@ from app.modules.files import models as files_models  # noqa: E402,F401
 from app.modules.grading import models as grading_models  # noqa: E402,F401
 from app.modules.identity import models as identity_models  # noqa: E402,F401
 from app.modules.learning import models as learning_models  # noqa: E402,F401
+from app.modules.messaging import models as messaging_models  # noqa: E402,F401
 from app.modules.public_site import models as public_site_models  # noqa: E402,F401
 
 engine = create_engine(TEST_DATABASE_URL)

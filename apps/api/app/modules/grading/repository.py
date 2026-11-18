@@ -64,6 +64,16 @@ def list_criteria_for_rubric(
     return list(db.execute(stmt).scalars().all())
 
 
+def has_any_grade_for_rubric(db: Session, school_id: uuid.UUID, rubric_id: uuid.UUID) -> bool:
+    stmt = (
+        select(CriterionGrade.id)
+        .join(RubricCriterion, RubricCriterion.id == CriterionGrade.rubric_criterion_id)
+        .where(CriterionGrade.school_id == school_id, RubricCriterion.rubric_id == rubric_id)
+        .limit(1)
+    )
+    return db.execute(stmt).scalar_one_or_none() is not None
+
+
 def get_criterion_grade(
     db: Session, course_id: uuid.UUID, student_id: uuid.UUID, rubric_criterion_id: uuid.UUID
 ) -> CriterionGrade | None:
