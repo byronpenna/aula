@@ -68,19 +68,56 @@ class Subject(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     status: Mapped[str] = mapped_column(nullable=False, default="active")
 
 
+class SubjectGradeLevel(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
+    """Materia tal como se dicta en un grado puntual de un año académico (ej.
+    "Matemática" en "Segundo de bachillerato", 2026): es donde cuelga la rúbrica
+    de evaluación por período (ver `app/modules/grading`), no en `Subject`
+    directamente — así una misma materia de catálogo puede tener rúbricas
+    distintas en cada grado donde se dicta, y puede cambiar de un año a otro sin
+    perder el histórico de años anteriores (se crea una fila nueva, nunca se
+    reapunta la de un año ya cerrado). Varios `Course` (uno por docente/sección)
+    pueden apuntar a la misma fila y así comparten automáticamente su rúbrica."""
+
+    __tablename__ = "subject_grade_levels"
+    __table_args__ = (
+        UniqueConstraint(
+            "academic_year_id", "subject_id", "grade_level_id",
+            name="uq_subject_grade_level_year",
+        ),
+    )
+
+    academic_year_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("academic_years.id"), nullable=False
+    )
+    subject_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("subjects.id"), nullable=False
+    )
+    grade_level_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("grade_levels.id"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(nullable=False, default="active")
+
+
 class Course(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     __tablename__ = "courses"
     __table_args__ = (
         UniqueConstraint(
-            "section_id", "subject_id", "academic_year_id", name="uq_course_section_subject_year"
+            "section_id", "subject_grade_level_id", "academic_year_id",
+            name="uq_course_section_subject_grade_level_year",
         ),
     )
 
     section_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sections.id"), nullable=False
     )
-    subject_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("subjects.id"), nullable=False
+    # Materia-grado dictada por este curso puntual (sección 6, notas): nunca un
+    # `subject_id` directo — así todo curso de "Matemática" en el mismo grado/año,
+    # sin importar la sección o el docente, comparte la misma fila de
+    # `SubjectGradeLevel` y por lo tanto la misma rúbrica de evaluación. La
+    # validación de que `section.grade_level_id` coincida con el grado de esta
+    # materia-grado vive en `academics/service.py::create_course`.
+    subject_grade_level_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("subject_grade_levels.id"), nullable=False
     )
     academic_year_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("academic_years.id"), nullable=False

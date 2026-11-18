@@ -77,6 +77,23 @@ class Settings(BaseSettings):
     # (hoy con valores vacíos/placeholder) y pasa su ARN; `get_settings()` lo
     # resuelve una sola vez por contenedor frío (`_resolve_wompi_secrets`).
     wompi_secret_arn: str | None = None
+
+    # Google Calendar (sincronizar el calendario de un curso, sección nueva). Sin
+    # credenciales, `calendar_sync/service.py::_require_google_configured` rechaza
+    # conectar con un mensaje claro — mismo criterio que Wompi. `google_client_id`
+    # no es sensible (viaja igual en la URL de autorización que arma el backend),
+    # pero `google_client_secret` sí; en cloud ambos campos sensibles (secret +
+    # llave de cifrado de tokens) se resuelven desde Secrets Manager vía
+    # GOOGLE_SECRET_ARN, igual patrón que Wompi.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str = "http://localhost:8000/oauth/google/callback"
+    # Llave Fernet (32 bytes url-safe base64) para cifrar access/refresh tokens en
+    # `google_calendar_connections`. Valor de desarrollo fijo para que local/tests
+    # funcionen sin configurar nada; en cloud SIEMPRE viene de Secrets Manager.
+    google_token_encryption_key: str = "3-ZJSyfEJFHc9NQE56-vhAxpy6f8O9O59R_ElQq10So="
+    google_secret_arn: str | None = None
+
     # :5173 es apps/web (Vite) en dev; :3000 es apps/public_web (Next.js) en dev,
     # cuyo área admin llama a esta API (sección 7).
     allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
@@ -146,6 +163,27 @@ def _resolve_wompi_secrets(settings: Settings) -> Settings:
     )
 
 
+def _resolve_google_secrets(settings: Settings) -> Settings:
+    """Resuelve `google_client_secret`/`google_token_encryption_key` desde Secrets
+    Manager (sección nueva, Google Calendar), igual patrón que
+    `_resolve_wompi_secrets`."""
+    import json
+
+    import boto3
+
+    client = boto3.client("secretsmanager")
+    secret = json.loads(
+        client.get_secret_value(SecretId=settings.google_secret_arn)["SecretString"]
+    )
+    return settings.model_copy(
+        update={
+            "google_client_secret": secret.get("client_secret") or None,
+            "google_token_encryption_key": secret.get("token_encryption_key")
+            or settings.google_token_encryption_key,
+        }
+    )
+
+
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
@@ -153,4 +191,6 @@ def get_settings() -> Settings:
         settings = _resolve_cloud_database_url(settings)
     if settings.wompi_secret_arn:
         settings = _resolve_wompi_secrets(settings)
+    if settings.google_secret_arn:
+        settings = _resolve_google_secrets(settings)
     return settings

@@ -16,6 +16,10 @@ SUBMISSION_CREATE = "submission:create"
 SUBMISSION_GRADE = "submission:grade"
 ATTENDANCE_MANAGE = "attendance:manage"
 GRADE_PUBLISH = "grade:publish"
+# Registrar notas de un alumno por criterio de rúbrica (app/modules/grading):
+# separado de GRADE_PUBLISH porque un docente puede cargar notas en borrador sin
+# todavía hacerlas visibles a alumnos/tutores (ver grading/service.py).
+GRADE_RECORD = "grade:record"
 REPORT_READ = "report:read"
 BILLING_MANAGE = "billing:manage"
 
@@ -53,6 +57,7 @@ ALL_PERMISSIONS: dict[str, str] = {
     SUBMISSION_GRADE: "Calificar entregas de alumnos",
     ATTENDANCE_MANAGE: "Registrar y editar asistencia",
     GRADE_PUBLISH: "Publicar calificaciones",
+    GRADE_RECORD: "Registrar notas de alumnos por criterio de rúbrica",
     REPORT_READ: "Consultar reportes",
     BILLING_MANAGE: "Administrar cargos y pagos (módulo opcional)",
     ENROLLMENT_MANAGE: "Matricular alumnos en secciones y cursos",
@@ -79,6 +84,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         ASSIGNMENT_MANAGE,
         SUBMISSION_GRADE,
         ATTENDANCE_MANAGE,
+        GRADE_RECORD,
         GRADE_PUBLISH,
         BOOKS_READ,
     ],

@@ -23,6 +23,12 @@ from app.core.permissions import (
     USERS_MANAGE,
 )
 from app.db.session import get_db
+from app.modules.calendar_sync import service as calendar_sync_service
+from app.modules.calendar_sync.schemas import (
+    GoogleCalendarAuthorizeOut,
+    GoogleCalendarConnectRequest,
+    GoogleCalendarStatusOut,
+)
 from app.modules.identity import repository as identity_repo
 from app.modules.identity import service as identity_service
 from app.modules.identity.models import Role, SchoolMembership, StudentProfile, User
@@ -139,6 +145,40 @@ def read_my_students(
     """Tutor: selector de hijos vinculados; nunca búsqueda libre de otros alumnos
     (sección 10). Solo vínculos con status=active (sección 19, punto 2)."""
     return identity_service.list_linked_students(db, user.id)
+
+
+@router.get("/me/google-calendar", response_model=GoogleCalendarStatusOut)
+def read_my_google_calendar(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> GoogleCalendarStatusOut:
+    return calendar_sync_service.get_connection_status(db, user.id)
+
+
+@router.post("/me/google-calendar/connect", response_model=GoogleCalendarAuthorizeOut)
+def connect_my_google_calendar(
+    payload: GoogleCalendarConnectRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> GoogleCalendarAuthorizeOut:
+    """Autoservicio (igual criterio que `PATCH /me`): cualquier usuario conecta su
+    propia cuenta de Google, reutilizable después en cualquiera de sus cursos."""
+    authorize_url = calendar_sync_service.start_oauth_connect(
+        db, settings, user.id, payload.return_to
+    )
+    return GoogleCalendarAuthorizeOut(authorize_url=authorize_url)
+
+
+@router.delete("/me/google-calendar", status_code=204, response_model=None)
+def disconnect_my_google_calendar(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Desconectar del todo (sección nueva): borra también los calendarios
+    secundarios de cada curso que el usuario tenía sincronizado (ver
+    calendar_sync/service.py::disconnect_google_account), no solo la conexión."""
+    calendar_sync_service.disconnect_google_account(db, settings, user.id)
 
 
 def _student_profile_out(

@@ -81,6 +81,15 @@ const api = new ApiStack(app, `${prefix}-Api`, {
   // "no-reply@tudominio.com") y verificarla en SES antes de desplegar; hasta
   // entonces, identity/mailer.py queda inactivo y create_user sigue mostrando
   // la contraseña en el formulario (ver docs/STATUS_FASE3.md).
+  // OAuth client de Google Calendar, proyecto GCP "colegio-francisco-linares"
+  // (no es secreto, viaja igual en la URL de autorización que arma el backend).
+  // El Client Secret correspondiente se carga aparte en Secrets Manager con
+  // `aws secretsmanager put-secret-value --secret-id aula/<env>/google` (ver
+  // GoogleSecret en api-stack.ts) — nunca en texto plano en este archivo. El
+  // Authorized redirect URI (`<HttpApiUrl del output>/oauth/google/callback`)
+  // debe agregarse en https://console.cloud.google.com/ tras el primer deploy,
+  // cuando se conozca el dominio real.
+  googleClientId: "768556872916-inbgo6la1jchdruh5kn9bd67ol16vgd3.apps.googleusercontent.com",
 });
 
 const frontend = new FrontendStack(app, `${prefix}-Frontend`, {

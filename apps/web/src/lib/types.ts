@@ -87,7 +87,7 @@ export type CourseModality = "virtual" | "presencial" | "mixto";
 export interface Course {
   id: string;
   section_id: string;
-  subject_id: string;
+  subject_grade_level_id: string;
   academic_year_id: string;
   starts_on: string;
   ends_on: string;
@@ -95,6 +95,17 @@ export interface Course {
   name: string | null;
   modality: CourseModality;
   teacher_user_ids: string[];
+}
+
+export interface GoogleCalendarStatus {
+  connected: boolean;
+  google_email: string | null;
+}
+
+export interface CourseGoogleSyncStatus {
+  google_connected: boolean;
+  synced: boolean;
+  synced_at: string | null;
 }
 
 export interface CourseScheduleSlot {
@@ -133,6 +144,56 @@ export interface Subject {
   code: string;
   name: string;
   status: string;
+}
+
+// Materia tal como se dicta en un grado puntual de un año académico (ej.
+// "Matemática" en "Segundo de bachillerato", 2026): es donde cuelga la rúbrica
+// de evaluación por período (ver GradingPeriod/Rubric más abajo), no en
+// `Subject` directo — así una misma materia de catálogo puede tener rúbricas
+// distintas en cada grado donde se dicta. Varios `Course` (uno por
+// docente/sección) pueden apuntar al mismo `SubjectGradeLevel` y comparten así
+// automáticamente su rúbrica.
+export interface SubjectGradeLevel {
+  id: string;
+  academic_year_id: string;
+  subject_id: string;
+  grade_level_id: string;
+  status: string;
+}
+
+export interface GradingPeriod {
+  id: string;
+  academic_year_id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  status: string;
+}
+
+export interface Rubric {
+  id: string;
+  subject_grade_level_id: string;
+  grading_period_id: string;
+  status: string;
+}
+
+export interface RubricCriterion {
+  id: string;
+  rubric_id: string;
+  name: string;
+  max_points: string;
+  sort_order: number;
+  status: string;
+}
+
+export interface CriterionGrade {
+  id: string;
+  course_id: string;
+  student_id: string;
+  rubric_criterion_id: string;
+  score: string;
+  status: string;
+  recorded_by_user_id: string;
 }
 
 export interface Section {

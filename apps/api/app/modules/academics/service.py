@@ -24,8 +24,10 @@ from app.modules.academics.models import (
     CourseTeacher,
     Enrollment,
     GradeLevel,
+    GradingPeriod,
     Section,
     Subject,
+    SubjectGradeLevel,
 )
 from app.modules.academics.schemas import (
     AcademicYearCreate,
@@ -34,7 +36,9 @@ from app.modules.academics.schemas import (
     CourseUpdate,
     EnrollmentCreate,
     GradeLevelUpdate,
+    GradingPeriodUpdate,
     SectionUpdate,
+    SubjectGradeLevelUpdate,
     SubjectUpdate,
 )
 from app.modules.identity import repository as identity_repo
@@ -142,6 +146,69 @@ def set_academic_year_status(
     return year
 
 
+def create_grading_period(
+    db: Session, current: CurrentMembership, academic_year_id: uuid.UUID, name: str,
+    starts_on: date, ends_on: date,
+) -> GradingPeriod:
+    _require_academic_year(db, current.school_id, academic_year_id)
+    if ends_on <= starts_on:
+        raise UnprocessableError("ends_on debe ser posterior a starts_on.")
+    if academics_repo.find_grading_period_by_normalized_name(
+        db, current.school_id, academic_year_id, _normalize(name)
+    ):
+        raise ConflictError(f"Ya existe un período llamado '{name}' en ese año académico.")
+    period = GradingPeriod(
+        school_id=current.school_id,
+        academic_year_id=academic_year_id,
+        name=name,
+        starts_on=starts_on,
+        ends_on=ends_on,
+    )
+    db.add(period)
+    db.commit()
+    db.refresh(period)
+    return period
+
+
+def update_grading_period(
+    db: Session,
+    current: CurrentMembership,
+    grading_period_id: uuid.UUID,
+    payload: GradingPeriodUpdate,
+) -> GradingPeriod:
+    period = academics_repo.get_grading_period(db, current.school_id, grading_period_id)
+    if period is None:
+        raise NotFoundError("El período indicado no existe en este colegio.")
+    if payload.name is not None and academics_repo.find_grading_period_by_normalized_name(
+        db, current.school_id, period.academic_year_id, _normalize(payload.name),
+        exclude_id=grading_period_id,
+    ):
+        raise ConflictError(f"Ya existe un período llamado '{payload.name}' en ese año académico.")
+
+    starts_on = payload.starts_on if payload.starts_on is not None else period.starts_on
+    ends_on = payload.ends_on if payload.ends_on is not None else period.ends_on
+    if ends_on <= starts_on:
+        raise UnprocessableError("ends_on debe ser posterior a starts_on.")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(period, field, value)
+    db.commit()
+    db.refresh(period)
+    return period
+
+
+def set_grading_period_status(
+    db: Session, current: CurrentMembership, grading_period_id: uuid.UUID, status: str
+) -> GradingPeriod:
+    period = academics_repo.get_grading_period(db, current.school_id, grading_period_id)
+    if period is None:
+        raise NotFoundError("El período indicado no existe en este colegio.")
+    period.status = status
+    db.commit()
+    db.refresh(period)
+    return period
+
+
 def _require_grade_level(
     db: Session, school_id: uuid.UUID, grade_level_id: uuid.UUID
 ) -> GradeLevel:
@@ -246,6 +313,88 @@ def set_subject_status(
     return subject
 
 
+def create_subject_grade_level(
+    db: Session,
+    current: CurrentMembership,
+    academic_year_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    grade_level_id: uuid.UUID,
+) -> SubjectGradeLevel:
+    _require_academic_year(db, current.school_id, academic_year_id)
+    subject = academics_repo.get_subject(db, current.school_id, subject_id)
+    if subject is None:
+        raise NotFoundError("La materia indicada no existe en este colegio.")
+    _require_grade_level(db, current.school_id, grade_level_id)
+    if academics_repo.find_subject_grade_level(
+        db, current.school_id, academic_year_id, subject_id, grade_level_id
+    ):
+        raise ConflictError(
+            "Ya existe un vínculo materia-grado para esa combinación de año, materia y grado."
+        )
+    subject_grade_level = SubjectGradeLevel(
+        school_id=current.school_id,
+        academic_year_id=academic_year_id,
+        subject_id=subject_id,
+        grade_level_id=grade_level_id,
+    )
+    db.add(subject_grade_level)
+    db.commit()
+    db.refresh(subject_grade_level)
+    return subject_grade_level
+
+
+def update_subject_grade_level(
+    db: Session,
+    current: CurrentMembership,
+    subject_grade_level_id: uuid.UUID,
+    payload: SubjectGradeLevelUpdate,
+) -> SubjectGradeLevel:
+    subject_grade_level = academics_repo.get_subject_grade_level(
+        db, current.school_id, subject_grade_level_id
+    )
+    if subject_grade_level is None:
+        raise NotFoundError("El vínculo materia-grado indicado no existe en este colegio.")
+
+    if payload.academic_year_id is not None:
+        _require_academic_year(db, current.school_id, payload.academic_year_id)
+    if payload.subject_id is not None:
+        subject = academics_repo.get_subject(db, current.school_id, payload.subject_id)
+        if subject is None:
+            raise NotFoundError("La materia indicada no existe en este colegio.")
+    if payload.grade_level_id is not None:
+        _require_grade_level(db, current.school_id, payload.grade_level_id)
+
+    year_id = payload.academic_year_id or subject_grade_level.academic_year_id
+    subject_id = payload.subject_id or subject_grade_level.subject_id
+    grade_id = payload.grade_level_id or subject_grade_level.grade_level_id
+    if academics_repo.find_subject_grade_level(
+        db, current.school_id, year_id, subject_id, grade_id, exclude_id=subject_grade_level_id
+    ):
+        raise ConflictError(
+            "Ya existe un vínculo materia-grado para esa combinación de año, materia y grado."
+        )
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(subject_grade_level, field, value)
+    db.commit()
+    db.refresh(subject_grade_level)
+    return subject_grade_level
+
+
+def set_subject_grade_level_status(
+    db: Session, current: CurrentMembership, subject_grade_level_id: uuid.UUID, status: str
+) -> SubjectGradeLevel:
+    subject_grade_level = academics_repo.get_subject_grade_level(
+        db, current.school_id, subject_grade_level_id
+    )
+    if subject_grade_level is None:
+        raise NotFoundError("El vínculo materia-grado indicado no existe en este colegio.")
+    subject_grade_level.status = status
+    db.commit()
+    db.refresh(subject_grade_level)
+    return subject_grade_level
+
+
 def create_section(
     db: Session, current: CurrentMembership, academic_year_id: uuid.UUID,
     grade_level_id: uuid.UUID, name: str,
@@ -306,25 +455,53 @@ def set_section_status(
     return section
 
 
+def _require_subject_grade_level_for_section(
+    db: Session,
+    school_id: uuid.UUID,
+    subject_grade_level_id: uuid.UUID,
+    section: Section,
+    academic_year_id: uuid.UUID,
+) -> SubjectGradeLevel:
+    """Un curso solo puede dictar una materia-grado consistente con su propia
+    sección/año (sección 6, notas): así todos los cursos de "Matemática" del
+    mismo grado/año —sin importar la sección o el docente— comparten
+    automáticamente la misma fila de `SubjectGradeLevel` y, por lo tanto, la
+    misma rúbrica de evaluación (ver `app/modules/grading`)."""
+    subject_grade_level = academics_repo.get_subject_grade_level(
+        db, school_id, subject_grade_level_id
+    )
+    if subject_grade_level is None:
+        raise NotFoundError("La materia-grado indicada no existe en este colegio.")
+    if subject_grade_level.grade_level_id != section.grade_level_id:
+        raise UnprocessableError(
+            "La materia-grado indicada corresponde a un grado distinto al de la sección."
+        )
+    if subject_grade_level.academic_year_id != academic_year_id:
+        raise UnprocessableError(
+            "La materia-grado indicada corresponde a un año académico distinto."
+        )
+    return subject_grade_level
+
+
 def create_course(
     db: Session, current: CurrentMembership, section_id: uuid.UUID,
-    subject_id: uuid.UUID, academic_year_id: uuid.UUID, starts_on, ends_on,
+    subject_grade_level_id: uuid.UUID, academic_year_id: uuid.UUID, starts_on, ends_on,
     request_id: str | None, modality: str = "virtual",
 ) -> Course:
     section = academics_repo.get_section(db, current.school_id, section_id)
     if section is None:
         raise NotFoundError("La sección indicada no existe en este colegio.")
-    subject = academics_repo.get_subject(db, current.school_id, subject_id)
-    if subject is None:
-        raise NotFoundError("La materia indicada no existe en este colegio.")
     _require_academic_year(db, current.school_id, academic_year_id)
+    _require_subject_grade_level_for_section(
+        db, current.school_id, subject_grade_level_id, section, academic_year_id
+    )
     if ends_on <= starts_on:
         raise UnprocessableError("ends_on debe ser posterior a starts_on.")
 
     course = Course(
         school_id=current.school_id,
         section_id=section_id,
-        subject_id=subject_id,
+        subject_grade_level_id=subject_grade_level_id,
         academic_year_id=academic_year_id,
         starts_on=starts_on,
         ends_on=ends_on,
@@ -357,16 +534,29 @@ def update_course(
     if course is None:
         raise NotFoundError("El curso indicado no existe en este colegio.")
 
-    if payload.section_id is not None:
-        section = academics_repo.get_section(db, current.school_id, payload.section_id)
-        if section is None:
-            raise NotFoundError("La sección indicada no existe en este colegio.")
-    if payload.subject_id is not None:
-        subject = academics_repo.get_subject(db, current.school_id, payload.subject_id)
-        if subject is None:
-            raise NotFoundError("La materia indicada no existe en este colegio.")
     if payload.academic_year_id is not None:
         _require_academic_year(db, current.school_id, payload.academic_year_id)
+
+    if payload.section_id is not None or payload.subject_grade_level_id is not None or (
+        payload.academic_year_id is not None
+    ):
+        section_id = payload.section_id if payload.section_id is not None else course.section_id
+        section = academics_repo.get_section(db, current.school_id, section_id)
+        if section is None:
+            raise NotFoundError("La sección indicada no existe en este colegio.")
+        subject_grade_level_id = (
+            payload.subject_grade_level_id
+            if payload.subject_grade_level_id is not None
+            else course.subject_grade_level_id
+        )
+        year_id = (
+            payload.academic_year_id
+            if payload.academic_year_id is not None
+            else course.academic_year_id
+        )
+        _require_subject_grade_level_for_section(
+            db, current.school_id, subject_grade_level_id, section, year_id
+        )
 
     starts_on = payload.starts_on if payload.starts_on is not None else course.starts_on
     ends_on = payload.ends_on if payload.ends_on is not None else course.ends_on

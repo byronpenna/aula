@@ -18,8 +18,10 @@ from app.modules.academics.models import (
     CourseTeacher,
     Enrollment,
     GradeLevel,
+    GradingPeriod,
     Section,
     Subject,
+    SubjectGradeLevel,
 )
 from app.modules.identity.models import (
     GuardianProfile,
@@ -97,6 +99,17 @@ def auth_headers(user: User, *, school_id: uuid.UUID | None = None, scope: str |
     return headers
 
 
+def create_subject_grade_level(
+    db: Session, *, school: School, year: AcademicYear, subject: Subject, grade: GradeLevel
+) -> SubjectGradeLevel:
+    subject_grade_level = SubjectGradeLevel(
+        school_id=school.id, academic_year_id=year.id, subject_id=subject.id, grade_level_id=grade.id
+    )
+    db.add(subject_grade_level)
+    db.flush()
+    return subject_grade_level
+
+
 def create_academic_structure(db: Session, school: School) -> dict:
     year = AcademicYear(
         school_id=school.id, label="2026", starts_on=date(2026, 1, 1), ends_on=date(2026, 11, 30)
@@ -110,17 +123,37 @@ def create_academic_structure(db: Session, school: School) -> dict:
     subject = Subject(school_id=school.id, code="MAT", name="Matemática")
     db.add_all([section, subject])
     db.flush()
+    subject_grade_level = create_subject_grade_level(
+        db, school=school, year=year, subject=subject, grade=grade
+    )
+    period = GradingPeriod(
+        school_id=school.id,
+        academic_year_id=year.id,
+        name="Primer período",
+        starts_on=year.starts_on,
+        ends_on=date(2026, 3, 31),
+    )
+    db.add(period)
+    db.flush()
     course = Course(
         school_id=school.id,
         section_id=section.id,
-        subject_id=subject.id,
+        subject_grade_level_id=subject_grade_level.id,
         academic_year_id=year.id,
         starts_on=year.starts_on,
         ends_on=year.ends_on,
     )
     db.add(course)
     db.flush()
-    return {"year": year, "grade": grade, "section": section, "subject": subject, "course": course}
+    return {
+        "year": year,
+        "grade": grade,
+        "section": section,
+        "subject": subject,
+        "subject_grade_level": subject_grade_level,
+        "grading_period": period,
+        "course": course,
+    }
 
 
 def enroll_student(
@@ -186,6 +219,39 @@ def link_guardian(
     db.add(link)
     db.flush()
     return link
+
+
+def create_rubric_with_criteria(
+    db: Session,
+    *,
+    school: School,
+    subject_grade_level: SubjectGradeLevel,
+    grading_period: GradingPeriod,
+    criteria: list[tuple[str, str]] = (("Tareas", "6"), ("Examen", "4")),
+) -> dict:
+    """`criteria` es una lista de (nombre, max_points) como strings (sección 7,
+    Numeric nunca float)."""
+    from decimal import Decimal
+
+    from app.modules.grading.models import Rubric, RubricCriterion
+
+    rubric = Rubric(
+        school_id=school.id,
+        subject_grade_level_id=subject_grade_level.id,
+        grading_period_id=grading_period.id,
+    )
+    db.add(rubric)
+    db.flush()
+    criterion_rows = [
+        RubricCriterion(
+            school_id=school.id, rubric_id=rubric.id, name=name, max_points=Decimal(points),
+            sort_order=index,
+        )
+        for index, (name, points) in enumerate(criteria)
+    ]
+    db.add_all(criterion_rows)
+    db.flush()
+    return {"rubric": rubric, "criteria": criterion_rows}
 
 
 def create_published_assignment(db: Session, *, school: School, course: Course, allow_late: bool = False) -> Assignment:

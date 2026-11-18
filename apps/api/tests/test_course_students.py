@@ -233,12 +233,19 @@ def test_enroll_reuses_existing_enrollment_in_same_section_year(db_session, clie
     second_subject = Subject(school_id=school.id, code=f"X{unique_suffix}", name="Otra materia")
     db_session.add(second_subject)
     db_session.flush()
+    second_subject_grade_level = f.create_subject_grade_level(
+        db_session,
+        school=school,
+        year=structure["year"],
+        subject=second_subject,
+        grade=structure["grade"],
+    )
     from app.modules.academics.models import Course
 
     second_course = Course(
         school_id=school.id,
         section_id=structure["section"].id,
-        subject_id=second_subject.id,
+        subject_grade_level_id=second_subject_grade_level.id,
         academic_year_id=structure["year"].id,
         starts_on=structure["year"].starts_on,
         ends_on=structure["year"].ends_on,

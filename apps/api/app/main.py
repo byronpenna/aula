@@ -10,7 +10,9 @@ from app.modules.academics.router import router as academics_router
 from app.modules.billing.router import router as billing_router
 from app.modules.books.router import router as books_router
 from app.modules.books.router import webhook_router as books_webhook_router
+from app.modules.calendar_sync.router import oauth_router as google_oauth_router
 from app.modules.files.router import router as files_router
+from app.modules.grading.router import router as grading_router
 from app.modules.identity.router import router as identity_router
 from app.modules.learning.router import router as learning_router
 from app.modules.public_site.router import public_router as public_site_public_router
@@ -39,6 +41,7 @@ app.add_middleware(
 api_v1 = "/api/v1"
 app.include_router(identity_router, prefix=api_v1)
 app.include_router(academics_router, prefix=api_v1)
+app.include_router(grading_router, prefix=api_v1)
 app.include_router(learning_router, prefix=api_v1)
 app.include_router(files_router, prefix=api_v1)
 app.include_router(billing_router, prefix=api_v1)
@@ -50,6 +53,10 @@ app.include_router(public_site_public_router)
 # Igual que arriba: el webhook de Wompi lo llama el servidor de Wompi, no un
 # usuario autenticado (ver books/router.py::webhook_router).
 app.include_router(books_webhook_router)
+# Igual criterio: el callback OAuth de Google lo invoca el navegador por una
+# redirección que arma Google, no un cliente con JWT propio (ver
+# calendar_sync/router.py::oauth_router).
+app.include_router(google_oauth_router)
 
 
 @app.get("/healthz", tags=["ops"])

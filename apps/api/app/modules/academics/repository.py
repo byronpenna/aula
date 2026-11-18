@@ -13,8 +13,10 @@ from app.modules.academics.models import (
     CourseTeacher,
     Enrollment,
     GradeLevel,
+    GradingPeriod,
     Section,
     Subject,
+    SubjectGradeLevel,
 )
 from app.modules.identity.models import StudentProfile, User
 
@@ -40,6 +42,39 @@ def find_academic_year_by_normalized_label(
     )
     if exclude_id is not None:
         stmt = stmt.where(AcademicYear.id != exclude_id)
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def list_grading_periods(db: Session, school_id: uuid.UUID) -> list[GradingPeriod]:
+    stmt = select(GradingPeriod).where(GradingPeriod.school_id == school_id).order_by(
+        GradingPeriod.starts_on
+    )
+    return list(db.execute(stmt).scalars().all())
+
+
+def get_grading_period(
+    db: Session, school_id: uuid.UUID, grading_period_id: uuid.UUID
+) -> GradingPeriod | None:
+    stmt = select(GradingPeriod).where(
+        GradingPeriod.id == grading_period_id, GradingPeriod.school_id == school_id
+    )
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def find_grading_period_by_normalized_name(
+    db: Session,
+    school_id: uuid.UUID,
+    academic_year_id: uuid.UUID,
+    normalized_name: str,
+    exclude_id: uuid.UUID | None = None,
+) -> GradingPeriod | None:
+    stmt = select(GradingPeriod).where(
+        GradingPeriod.school_id == school_id,
+        GradingPeriod.academic_year_id == academic_year_id,
+        func.lower(func.trim(GradingPeriod.name)) == normalized_name,
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(GradingPeriod.id != exclude_id)
     return db.execute(stmt).scalar_one_or_none()
 
 
@@ -119,6 +154,39 @@ def find_subject_by_normalized_code(
     )
     if exclude_id is not None:
         stmt = stmt.where(Subject.id != exclude_id)
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def list_subject_grade_levels(db: Session, school_id: uuid.UUID) -> list[SubjectGradeLevel]:
+    stmt = select(SubjectGradeLevel).where(SubjectGradeLevel.school_id == school_id)
+    return list(db.execute(stmt).scalars().all())
+
+
+def get_subject_grade_level(
+    db: Session, school_id: uuid.UUID, subject_grade_level_id: uuid.UUID
+) -> SubjectGradeLevel | None:
+    stmt = select(SubjectGradeLevel).where(
+        SubjectGradeLevel.id == subject_grade_level_id, SubjectGradeLevel.school_id == school_id
+    )
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def find_subject_grade_level(
+    db: Session,
+    school_id: uuid.UUID,
+    academic_year_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    grade_level_id: uuid.UUID,
+    exclude_id: uuid.UUID | None = None,
+) -> SubjectGradeLevel | None:
+    stmt = select(SubjectGradeLevel).where(
+        SubjectGradeLevel.school_id == school_id,
+        SubjectGradeLevel.academic_year_id == academic_year_id,
+        SubjectGradeLevel.subject_id == subject_id,
+        SubjectGradeLevel.grade_level_id == grade_level_id,
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(SubjectGradeLevel.id != exclude_id)
     return db.execute(stmt).scalar_one_or_none()
 
 

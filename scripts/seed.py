@@ -27,8 +27,10 @@ from app.modules.academics.models import (  # noqa: E402
     CourseTeacher,
     Enrollment,
     GradeLevel,
+    GradingPeriod,
     Section,
     Subject,
+    SubjectGradeLevel,
 )
 from app.modules.identity.models import (  # noqa: E402
     GuardianStudentLink,
@@ -42,6 +44,7 @@ from app.modules.identity.models import (  # noqa: E402
     StudentProfile,
     User,
 )
+from app.modules.grading.models import Rubric, RubricCriterion  # noqa: E402
 from app.modules.identity.service import hash_password  # noqa: E402
 from app.modules.learning.models import Assignment  # noqa: E402
 
@@ -167,12 +170,31 @@ def main() -> None:
         subject, _ = get_or_create(
             db, Subject, school_id=school.id, code="MAT6", defaults={"name": "Matemática"}
         )
+        # Materia tal como se dicta en este grado puntual (sección nueva, notas):
+        # es donde cuelga la rúbrica de evaluación, no en `Subject` directo — ver
+        # app/modules/academics/models.py::SubjectGradeLevel.
+        subject_grade_level, _ = get_or_create(
+            db,
+            SubjectGradeLevel,
+            school_id=school.id,
+            academic_year_id=year.id,
+            subject_id=subject.id,
+            grade_level_id=grade.id,
+        )
+        period, _ = get_or_create(
+            db,
+            GradingPeriod,
+            school_id=school.id,
+            academic_year_id=year.id,
+            name="Primer bimestre",
+            defaults={"starts_on": year.starts_on, "ends_on": date(2026, 3, 15), "status": "active"},
+        )
         course, _ = get_or_create(
             db,
             Course,
             school_id=school.id,
             section_id=section.id,
-            subject_id=subject.id,
+            subject_grade_level_id=subject_grade_level.id,
             academic_year_id=year.id,
             defaults={"starts_on": year.starts_on, "ends_on": year.ends_on, "status": "active"},
         )
@@ -183,6 +205,35 @@ def main() -> None:
             course_id=course.id,
             teacher_user_id=teacher.id,
             defaults={"status": "active"},
+        )
+        db.flush()
+
+        # --- Rúbrica de evaluación del período (sección nueva, notas): un ejemplo
+        # con dos criterios, "Tareas" y "Examen", sobre 10 puntos en total — la
+        # escala total la define el colegio con la suma de los max_points (ver
+        # grading/models.py::RubricCriterion).
+        rubric, _ = get_or_create(
+            db,
+            Rubric,
+            school_id=school.id,
+            subject_grade_level_id=subject_grade_level.id,
+            grading_period_id=period.id,
+        )
+        get_or_create(
+            db,
+            RubricCriterion,
+            school_id=school.id,
+            rubric_id=rubric.id,
+            name="Tareas",
+            defaults={"max_points": 6, "sort_order": 0},
+        )
+        get_or_create(
+            db,
+            RubricCriterion,
+            school_id=school.id,
+            rubric_id=rubric.id,
+            name="Examen",
+            defaults={"max_points": 4, "sort_order": 1},
         )
         db.flush()
 

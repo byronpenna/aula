@@ -53,12 +53,20 @@ def test_full_vertical_slice(db_session, client, unique_suffix):
     assert subject_resp.status_code == 200
     subject_id = subject_resp.json()["id"]
 
+    subject_grade_level_resp = client.post(
+        "/api/v1/subject-grade-levels",
+        headers=admin_headers,
+        json={"academic_year_id": year_id, "subject_id": subject_id, "grade_level_id": grade_id},
+    )
+    assert subject_grade_level_resp.status_code == 200
+    subject_grade_level_id = subject_grade_level_resp.json()["id"]
+
     course_resp = client.post(
         "/api/v1/courses",
         headers=admin_headers,
         json={
             "section_id": section_id,
-            "subject_id": subject_id,
+            "subject_grade_level_id": subject_grade_level_id,
             "academic_year_id": year_id,
             "starts_on": "2026-01-15",
             "ends_on": "2026-11-15",

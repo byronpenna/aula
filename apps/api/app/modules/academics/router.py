@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.deps import CurrentMembership, get_current_user, require_permission
 from app.core.errors import NotFoundError
 from app.core.permissions import ACADEMICS_MANAGE, COURSE_READ, ENROLLMENT_MANAGE
@@ -18,8 +19,10 @@ from app.modules.academics.models import (
     CourseTeacher,
     Enrollment,
     GradeLevel,
+    GradingPeriod,
     Section,
     Subject,
+    SubjectGradeLevel,
 )
 from app.modules.academics.schemas import (
     AcademicYearCreate,
@@ -40,13 +43,21 @@ from app.modules.academics.schemas import (
     GradeLevelCreate,
     GradeLevelOut,
     GradeLevelUpdate,
+    GradingPeriodCreate,
+    GradingPeriodOut,
+    GradingPeriodUpdate,
     SectionCreate,
     SectionOut,
     SectionUpdate,
     SubjectCreate,
+    SubjectGradeLevelCreate,
+    SubjectGradeLevelOut,
+    SubjectGradeLevelUpdate,
     SubjectOut,
     SubjectUpdate,
 )
+from app.modules.calendar_sync import service as calendar_sync_service
+from app.modules.calendar_sync.schemas import CourseGoogleSyncOut
 from app.modules.identity.models import User
 from app.modules.identity.schemas import StudentDetailOut
 
@@ -115,6 +126,53 @@ def activate_academic_year(
     return academics_service.set_academic_year_status(
         db, current, year_id, "active", request.state.request_id
     )
+
+
+@router.post("/grading-periods", response_model=GradingPeriodOut)
+def create_grading_period(
+    payload: GradingPeriodCreate,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> GradingPeriod:
+    return academics_service.create_grading_period(
+        db, current, payload.academic_year_id, payload.name, payload.starts_on, payload.ends_on
+    )
+
+
+@router.get("/grading-periods", response_model=list[GradingPeriodOut])
+def list_grading_periods(
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+) -> list[GradingPeriod]:
+    return academics_repo.list_grading_periods(db, current.school_id)
+
+
+@router.patch("/grading-periods/{grading_period_id}", response_model=GradingPeriodOut)
+def update_grading_period(
+    grading_period_id: uuid.UUID,
+    payload: GradingPeriodUpdate,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> GradingPeriod:
+    return academics_service.update_grading_period(db, current, grading_period_id, payload)
+
+
+@router.post("/grading-periods/{grading_period_id}/archive", response_model=GradingPeriodOut)
+def archive_grading_period(
+    grading_period_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> GradingPeriod:
+    return academics_service.set_grading_period_status(db, current, grading_period_id, "archived")
+
+
+@router.post("/grading-periods/{grading_period_id}/activate", response_model=GradingPeriodOut)
+def activate_grading_period(
+    grading_period_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> GradingPeriod:
+    return academics_service.set_grading_period_status(db, current, grading_period_id, "active")
 
 
 @router.post("/grade-levels", response_model=GradeLevelOut)
@@ -207,6 +265,63 @@ def activate_subject(
     return academics_service.set_subject_status(db, current, subject_id, "active")
 
 
+@router.post("/subject-grade-levels", response_model=SubjectGradeLevelOut)
+def create_subject_grade_level(
+    payload: SubjectGradeLevelCreate,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> SubjectGradeLevel:
+    return academics_service.create_subject_grade_level(
+        db, current, payload.academic_year_id, payload.subject_id, payload.grade_level_id
+    )
+
+
+@router.get("/subject-grade-levels", response_model=list[SubjectGradeLevelOut])
+def list_subject_grade_levels(
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+) -> list[SubjectGradeLevel]:
+    return academics_repo.list_subject_grade_levels(db, current.school_id)
+
+
+@router.patch("/subject-grade-levels/{subject_grade_level_id}", response_model=SubjectGradeLevelOut)
+def update_subject_grade_level(
+    subject_grade_level_id: uuid.UUID,
+    payload: SubjectGradeLevelUpdate,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> SubjectGradeLevel:
+    return academics_service.update_subject_grade_level(
+        db, current, subject_grade_level_id, payload
+    )
+
+
+@router.post(
+    "/subject-grade-levels/{subject_grade_level_id}/archive", response_model=SubjectGradeLevelOut
+)
+def archive_subject_grade_level(
+    subject_grade_level_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> SubjectGradeLevel:
+    return academics_service.set_subject_grade_level_status(
+        db, current, subject_grade_level_id, "archived"
+    )
+
+
+@router.post(
+    "/subject-grade-levels/{subject_grade_level_id}/activate", response_model=SubjectGradeLevelOut
+)
+def activate_subject_grade_level(
+    subject_grade_level_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ACADEMICS_MANAGE)),
+) -> SubjectGradeLevel:
+    return academics_service.set_subject_grade_level_status(
+        db, current, subject_grade_level_id, "active"
+    )
+
+
 @router.post("/sections", response_model=SectionOut)
 def create_section(
     payload: SectionCreate,
@@ -265,7 +380,7 @@ def create_course(
         db,
         current,
         payload.section_id,
-        payload.subject_id,
+        payload.subject_grade_level_id,
         payload.academic_year_id,
         payload.starts_on,
         payload.ends_on,
@@ -468,6 +583,42 @@ def list_student_courses(
 ) -> list[CourseOut]:
     courses = academics_service.list_courses_for_student(db, current, user.id, student_id)
     return [_course_out(db, course) for course in courses]
+
+
+@router.get("/courses/{course_id}/google-sync", response_model=CourseGoogleSyncOut)
+def get_course_google_sync(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+) -> CourseGoogleSyncOut:
+    return calendar_sync_service.get_course_sync_status(db, current, user.id, course_id)
+
+
+@router.post("/courses/{course_id}/google-sync", response_model=CourseGoogleSyncOut)
+def sync_course_google_calendar(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+    settings: Settings = Depends(get_settings),
+) -> CourseGoogleSyncOut:
+    """Autoservicio (igual criterio que `/courses/{id}/schedule` de solo lectura):
+    cualquiera con acceso al curso sincroniza SU PROPIA copia a SU PROPIA cuenta
+    de Google, nunca requiere academics:manage."""
+    calendar_sync_service.sync_course(db, settings, current, user.id, course_id)
+    return calendar_sync_service.get_course_sync_status(db, current, user.id, course_id)
+
+
+@router.delete("/courses/{course_id}/google-sync", status_code=204, response_model=None)
+def unsync_course_google_calendar(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    calendar_sync_service.unsync_course(db, settings, current, user.id, course_id)
 
 
 @router.get("/courses/{course_id}/schedule", response_model=list[CourseScheduleSlotOut])

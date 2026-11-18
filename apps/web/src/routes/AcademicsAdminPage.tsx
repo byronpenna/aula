@@ -13,10 +13,12 @@ import type {
   CourseScheduleSlot,
   EnrollmentRecord,
   GradeLevel,
+  GradingPeriod,
   Permissions,
   Section,
   StudentProfile,
   Subject,
+  SubjectGradeLevel,
   Teacher,
 } from "../lib/types";
 import { ErrorState, ForbiddenState, LoadingState } from "../components/States";
@@ -30,12 +32,22 @@ import { DatePicker } from "../components/DatePicker";
 // navegación de «Academia» puede contar también con pestañas horizontales dentro
 // del módulo... sin duplicar botones de creación"). El estado de la pestaña activa
 // vive en el query param `tab` para que el dashboard pueda enlazar directo a una.
-type TabKey = "years" | "grades" | "subjects" | "sections" | "courses" | "enrollments";
+type TabKey =
+  | "years"
+  | "periods"
+  | "grades"
+  | "subjects"
+  | "subject_grade_levels"
+  | "sections"
+  | "courses"
+  | "enrollments";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "years", label: "Años académicos" },
+  { key: "periods", label: "Períodos" },
   { key: "grades", label: "Grados" },
   { key: "subjects", label: "Materias" },
+  { key: "subject_grade_levels", label: "Materias por grado" },
   { key: "sections", label: "Secciones" },
   { key: "courses", label: "Cursos" },
   { key: "enrollments", label: "Inscripciones" },
@@ -87,8 +99,10 @@ export function AcademicsAdminPage() {
       </div>
 
       {tab === "years" && <AcademicYearsSection />}
+      {tab === "periods" && <GradingPeriodsSection />}
       {tab === "grades" && <GradeLevelsSection />}
       {tab === "subjects" && <SubjectsSection />}
+      {tab === "subject_grade_levels" && <SubjectGradeLevelsSection />}
       {tab === "sections" && <SectionsSection />}
       {tab === "courses" && <CoursesSection />}
       {tab === "enrollments" && <EnrollmentsSection />}
@@ -335,6 +349,271 @@ function YearEditRow({
         >
           <Field label="Etiqueta" error={errors.label?.message}>
             <input className={inputClass} {...register("label")} />
+          </Field>
+          <Field label="Inicio" error={errors.starts_on?.message}>
+            <Controller
+              control={control}
+              name="starts_on"
+              render={({ field }) => (
+                <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+              )}
+            />
+          </Field>
+          <Field label="Fin" error={errors.ends_on?.message}>
+            <Controller
+              control={control}
+              name="ends_on"
+              render={({ field }) => (
+                <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+              )}
+            />
+          </Field>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            >
+              Guardar
+            </button>
+            <button type="button" onClick={onCancel} className={rowActionBtn}>
+              Cancelar
+            </button>
+          </div>
+          {mutation.isError && (
+            <div className="sm:col-span-4">
+              <ErrorState error={mutation.error} />
+            </div>
+          )}
+        </form>
+      </td>
+    </tr>
+  );
+}
+
+// --- Períodos --------------------------------------------------------------
+// Período de evaluación dentro de un año académico (ej. "Primer bimestre"):
+// es donde cuelga la rúbrica de cada materia-grado (pestaña "Materias por
+// grado" más abajo) — ver app/modules/grading en el backend.
+
+const periodSchema = z
+  .object({
+    academic_year_id: z.string().min(1, "Requerido."),
+    name: z.string().min(1, "Requerido."),
+    starts_on: z.string().min(1, "Requerido."),
+    ends_on: z.string().min(1, "Requerido."),
+  })
+  .refine((v) => v.ends_on > v.starts_on, {
+    message: "Debe ser posterior al inicio.",
+    path: ["ends_on"],
+  });
+type PeriodForm = z.infer<typeof periodSchema>;
+
+const periodEditSchema = z
+  .object({
+    name: z.string().min(1, "Requerido."),
+    starts_on: z.string().min(1, "Requerido."),
+    ends_on: z.string().min(1, "Requerido."),
+  })
+  .refine((v) => v.ends_on > v.starts_on, {
+    message: "Debe ser posterior al inicio.",
+    path: ["ends_on"],
+  });
+type PeriodEditForm = z.infer<typeof periodEditSchema>;
+
+function GradingPeriodsSection() {
+  const queryClient = useQueryClient();
+  const years = useQuery<AcademicYear[]>({
+    queryKey: ["academic-years"],
+    queryFn: async () => (await apiClient.get("/academic-years")).data,
+  });
+  const { data, isLoading, error } = useQuery<GradingPeriod[]>({
+    queryKey: ["grading-periods"],
+    queryFn: async () => (await apiClient.get("/grading-periods")).data,
+  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    control,
+    formState: { errors, isSubmitting },
+  } = useForm<PeriodForm>({ resolver: zodResolver(periodSchema) });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["grading-periods"] });
+
+  const createMutation = useMutation({
+    mutationFn: async (values: PeriodForm) => (await apiClient.post("/grading-periods", values)).data,
+    onSuccess: () => {
+      invalidate();
+      reset();
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "archive" | "activate" }) =>
+      (await apiClient.post(`/grading-periods/${id}/${action}`)).data,
+    onSuccess: invalidate,
+  });
+
+  const yearLabel = (id: string) => years.data?.find((y) => y.id === id)?.label ?? id.slice(0, 8);
+  const canCreate = (years.data?.length ?? 0) > 0;
+
+  return (
+    <Card title="Períodos">
+      {!canCreate && (
+        <p className="mb-3 text-xs text-slate-500">
+          Crea al menos un año académico antes de agregar períodos.
+        </p>
+      )}
+      <form
+        onSubmit={handleSubmit((values) => createMutation.mutate(values))}
+        className="grid gap-3 sm:grid-cols-4"
+        noValidate
+      >
+        <Field label="Año académico" error={errors.academic_year_id?.message}>
+          <select className={inputClass} {...register("academic_year_id")}>
+            <option value="">Selecciona…</option>
+            {years.data?.map((year) => (
+              <option key={year.id} value={year.id}>
+                {year.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Nombre (ej. Primer bimestre)" error={errors.name?.message}>
+          <input className={inputClass} {...register("name")} />
+        </Field>
+        <Field label="Inicio" error={errors.starts_on?.message}>
+          <Controller
+            control={control}
+            name="starts_on"
+            render={({ field }) => (
+              <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+            )}
+          />
+        </Field>
+        <Field label="Fin" error={errors.ends_on?.message}>
+          <Controller
+            control={control}
+            name="ends_on"
+            render={({ field }) => (
+              <DatePicker value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} className={inputClass} />
+            )}
+          />
+        </Field>
+        <div className="flex items-end">
+          <button
+            type="submit"
+            disabled={isSubmitting || !canCreate}
+            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          >
+            Crear
+          </button>
+        </div>
+      </form>
+      {createMutation.isError && <ErrorState error={createMutation.error} />}
+
+      {isLoading && <LoadingState label="Cargando períodos…" />}
+      {error && <ErrorState error={error} />}
+      {data && data.length === 0 && <p className="mt-3 text-sm text-slate-500">Sin períodos todavía.</p>}
+      {data && data.length > 0 && (
+        <div className="overflow-x-auto">
+        <table className="mt-3 w-full border-collapse">
+          <thead>
+            <tr className="border-b border-brand-100">
+              <th className={th}>Año</th>
+              <th className={th}>Nombre</th>
+              <th className={th}>Inicio</th>
+              <th className={th}>Fin</th>
+              <th className={th}>Estado</th>
+              <th className={th}>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((period) =>
+              editingId === period.id ? (
+                <PeriodEditRow
+                  key={period.id}
+                  period={period}
+                  onCancel={() => setEditingId(null)}
+                  onSaved={() => {
+                    invalidate();
+                    setEditingId(null);
+                  }}
+                />
+              ) : (
+                <tr key={period.id} className="border-b border-slate-100">
+                  <td className={td}>{yearLabel(period.academic_year_id)}</td>
+                  <td className={td}>{period.name}</td>
+                  <td className={td}>{formatDateOnly(period.starts_on)}</td>
+                  <td className={td}>{formatDateOnly(period.ends_on)}</td>
+                  <td className={td}>
+                    <StatusBadge status={period.status} />
+                  </td>
+                  <td className={`${td} space-x-2`}>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(period.id)}
+                      title="Editar"
+                      aria-label={`Editar ${period.name}`}
+                      className={rowIconBtn}
+                    >
+                      <PencilIcon />
+                    </button>
+                    <ArchiveActivateButtons
+                      status={period.status}
+                      disabled={statusMutation.isPending}
+                      onArchive={() => statusMutation.mutate({ id: period.id, action: "archive" })}
+                      onActivate={() => statusMutation.mutate({ id: period.id, action: "activate" })}
+                    />
+                  </td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+        </div>
+      )}
+      {statusMutation.isError && <ErrorState error={statusMutation.error} />}
+    </Card>
+  );
+}
+
+function PeriodEditRow({
+  period,
+  onCancel,
+  onSaved,
+}: {
+  period: GradingPeriod;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors, isSubmitting },
+  } = useForm<PeriodEditForm>({
+    resolver: zodResolver(periodEditSchema),
+    defaultValues: { name: period.name, starts_on: period.starts_on, ends_on: period.ends_on },
+  });
+  const mutation = useMutation({
+    mutationFn: async (values: PeriodEditForm) =>
+      (await apiClient.patch(`/grading-periods/${period.id}`, values)).data,
+    onSuccess: onSaved,
+  });
+
+  return (
+    <tr className="border-b border-slate-100 bg-brand-50/40">
+      <td colSpan={6} className="p-2">
+        <form
+          onSubmit={handleSubmit((values) => mutation.mutate(values))}
+          className="grid gap-2 sm:grid-cols-4"
+          noValidate
+        >
+          <Field label="Nombre" error={errors.name?.message}>
+            <input className={inputClass} {...register("name")} />
           </Field>
           <Field label="Inicio" error={errors.starts_on?.message}>
             <Controller
@@ -770,6 +1049,158 @@ function SubjectEditRow({
   );
 }
 
+// --- Materias por grado --------------------------------------------------
+// Vínculo materia-grado (ej. "Matemática" en "Segundo de bachillerato", 2026):
+// es donde se cuelga la rúbrica de evaluación por período (ver pestaña
+// "Períodos" y app/modules/grading en el backend). Varios cursos —distintas
+// secciones, distintos docentes— que dicten la misma materia en el mismo
+// grado/año comparten automáticamente su rúbrica al apuntar aquí.
+
+const subjectGradeLevelSchema = z.object({
+  academic_year_id: z.string().min(1, "Requerido."),
+  subject_id: z.string().min(1, "Requerido."),
+  grade_level_id: z.string().min(1, "Requerido."),
+});
+type SubjectGradeLevelForm = z.infer<typeof subjectGradeLevelSchema>;
+
+function SubjectGradeLevelsSection() {
+  const queryClient = useQueryClient();
+  const { years, grades, yearLabel, gradeName } = useYearsAndGrades();
+  const subjects = useQuery<Subject[]>({
+    queryKey: ["subjects"],
+    queryFn: async () => (await apiClient.get("/subjects")).data,
+  });
+  const { data, isLoading, error } = useQuery<SubjectGradeLevel[]>({
+    queryKey: ["subject-grade-levels"],
+    queryFn: async () => (await apiClient.get("/subject-grade-levels")).data,
+  });
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<SubjectGradeLevelForm>({ resolver: zodResolver(subjectGradeLevelSchema) });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["subject-grade-levels"] });
+
+  const createMutation = useMutation({
+    mutationFn: async (values: SubjectGradeLevelForm) =>
+      (await apiClient.post("/subject-grade-levels", values)).data,
+    onSuccess: () => {
+      invalidate();
+      reset();
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "archive" | "activate" }) =>
+      (await apiClient.post(`/subject-grade-levels/${id}/${action}`)).data,
+    onSuccess: invalidate,
+  });
+
+  const subjectName = (id: string) => subjects.data?.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  const canCreate =
+    (years.data?.length ?? 0) > 0 && (subjects.data?.length ?? 0) > 0 && (grades.data?.length ?? 0) > 0;
+
+  return (
+    <Card title="Materias por grado">
+      {!canCreate && (
+        <p className="mb-3 text-xs text-slate-500">
+          Crea al menos un año académico, una materia y un grado antes de vincularlos.
+        </p>
+      )}
+      <form
+        onSubmit={handleSubmit((values) => createMutation.mutate(values))}
+        className="grid gap-3 sm:grid-cols-4"
+        noValidate
+      >
+        <Field label="Año académico" error={errors.academic_year_id?.message}>
+          <select className={inputClass} {...register("academic_year_id")}>
+            <option value="">Selecciona…</option>
+            {years.data?.map((year) => (
+              <option key={year.id} value={year.id}>
+                {year.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Materia" error={errors.subject_id?.message}>
+          <select className={inputClass} {...register("subject_id")}>
+            <option value="">Selecciona…</option>
+            {subjects.data?.map((subject) => (
+              <option key={subject.id} value={subject.id}>
+                {subject.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Grado" error={errors.grade_level_id?.message}>
+          <select className={inputClass} {...register("grade_level_id")}>
+            <option value="">Selecciona…</option>
+            {grades.data?.map((grade) => (
+              <option key={grade.id} value={grade.id}>
+                {grade.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="flex items-end">
+          <button
+            type="submit"
+            disabled={isSubmitting || !canCreate}
+            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          >
+            Vincular
+          </button>
+        </div>
+      </form>
+      {createMutation.isError && <ErrorState error={createMutation.error} />}
+
+      {isLoading && <LoadingState label="Cargando…" />}
+      {error && <ErrorState error={error} />}
+      {data && data.length === 0 && (
+        <p className="mt-3 text-sm text-slate-500">Sin materias por grado todavía.</p>
+      )}
+      {data && data.length > 0 && (
+        <div className="overflow-x-auto">
+        <table className="mt-3 w-full border-collapse">
+          <thead>
+            <tr className="border-b border-brand-100">
+              <th className={th}>Año</th>
+              <th className={th}>Materia</th>
+              <th className={th}>Grado</th>
+              <th className={th}>Estado</th>
+              <th className={th}>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.id} className="border-b border-slate-100">
+                <td className={td}>{yearLabel(row.academic_year_id)}</td>
+                <td className={td}>{subjectName(row.subject_id)}</td>
+                <td className={td}>{gradeName(row.grade_level_id)}</td>
+                <td className={td}>
+                  <StatusBadge status={row.status} />
+                </td>
+                <td className={`${td} space-x-2`}>
+                  <ArchiveActivateButtons
+                    status={row.status}
+                    disabled={statusMutation.isPending}
+                    onArchive={() => statusMutation.mutate({ id: row.id, action: "archive" })}
+                    onActivate={() => statusMutation.mutate({ id: row.id, action: "activate" })}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+      {statusMutation.isError && <ErrorState error={statusMutation.error} />}
+    </Card>
+  );
+}
+
 // --- Secciones ---------------------------------------------------------
 
 const sectionSchema = z.object({
@@ -1046,7 +1477,7 @@ const courseSchema = z
   .object({
     academic_year_id: z.string().min(1, "Requerido."),
     section_id: z.string().min(1, "Requerido."),
-    subject_id: z.string().min(1, "Requerido."),
+    subject_grade_level_id: z.string().min(1, "Requerido."),
     starts_on: z.string().min(1, "Requerido."),
     ends_on: z.string().min(1, "Requerido."),
     modality: z.enum(["virtual", "presencial", "mixto"]),
@@ -1079,12 +1510,26 @@ function useCoursesQueryData() {
     queryKey: ["subjects"],
     queryFn: async () => (await apiClient.get("/subjects")).data,
   });
+  const subjectGradeLevels = useQuery<SubjectGradeLevel[]>({
+    queryKey: ["subject-grade-levels"],
+    queryFn: async () => (await apiClient.get("/subject-grade-levels")).data,
+  });
   const teachers = useQuery<Teacher[]>({
     queryKey: ["teachers"],
     queryFn: async () => (await apiClient.get("/teachers")).data,
   });
 
-  const subjectName = (id: string) => subjects.data?.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  // "Matemática (Primero, 2026)": combina materia + grado + año para que se
+  // distinga a simple vista de qué materia-grado se trata, ya que una misma
+  // materia de catálogo puede tener varias filas (una por grado/año) con
+  // rúbricas distintas (ver pestaña "Materias por grado").
+  const subjectGradeLevelLabel = (id: string) => {
+    const row = subjectGradeLevels.data?.find((s) => s.id === id);
+    if (!row) return id.slice(0, 8);
+    const subjectLabel = subjects.data?.find((s) => s.id === row.subject_id)?.name ?? "";
+    const gradeLabel = grades.data?.find((g) => g.id === row.grade_level_id)?.name ?? "";
+    return `${subjectLabel} (${gradeLabel}, ${yearLabel(row.academic_year_id)})`;
+  };
   const sectionLabel = (id: string) => {
     const section = sections.data?.find((s) => s.id === id);
     if (!section) return id.slice(0, 8);
@@ -1094,13 +1539,31 @@ function useCoursesQueryData() {
   const teacherName = (id: string) =>
     teachers.data?.find((t) => t.id === id)?.display_name ?? id.slice(0, 8);
 
-  return { years, sections, grades, subjects, teachers, yearLabel, subjectName, sectionLabel, teacherName };
+  return {
+    years,
+    sections,
+    grades,
+    subjectGradeLevels,
+    teachers,
+    yearLabel,
+    subjectGradeLevelLabel,
+    sectionLabel,
+    teacherName,
+  };
 }
 
 function CoursesSection() {
   const queryClient = useQueryClient();
-  const { years, sections, subjects, teachers, yearLabel, subjectName, sectionLabel, teacherName } =
-    useCoursesQueryData();
+  const {
+    years,
+    sections,
+    subjectGradeLevels,
+    teachers,
+    yearLabel,
+    subjectGradeLevelLabel,
+    sectionLabel,
+    teacherName,
+  } = useCoursesQueryData();
   const { data, isLoading, error } = useQuery<Course[]>({
     queryKey: ["courses"],
     queryFn: async () => (await apiClient.get("/courses")).data,
@@ -1128,13 +1591,16 @@ function CoursesSection() {
   });
 
   const canCreate =
-    (years.data?.length ?? 0) > 0 && (sections.data?.length ?? 0) > 0 && (subjects.data?.length ?? 0) > 0;
+    (years.data?.length ?? 0) > 0 &&
+    (sections.data?.length ?? 0) > 0 &&
+    (subjectGradeLevels.data?.length ?? 0) > 0;
 
   return (
     <Card title="Cursos">
       {!canCreate && (
         <p className="mb-3 text-xs text-slate-500">
-          Crea al menos un año académico, una sección y una materia antes de agregar cursos.
+          Crea al menos un año académico, una sección y vincula una materia a un grado (pestaña
+          "Materias por grado") antes de agregar cursos.
         </p>
       )}
       <form
@@ -1162,12 +1628,12 @@ function CoursesSection() {
             ))}
           </select>
         </Field>
-        <Field label="Materia" error={errors.subject_id?.message}>
-          <select className={inputClass} {...register("subject_id")}>
+        <Field label="Materia-grado" error={errors.subject_grade_level_id?.message}>
+          <select className={inputClass} {...register("subject_grade_level_id")}>
             <option value="">Selecciona…</option>
-            {subjects.data?.map((subject) => (
-              <option key={subject.id} value={subject.id}>
-                {subject.name}
+            {subjectGradeLevels.data?.map((row) => (
+              <option key={row.id} value={row.id}>
+                {subjectGradeLevelLabel(row.id)}
               </option>
             ))}
           </select>
@@ -1238,7 +1704,7 @@ function CoursesSection() {
                 key={course.id}
                 course={course}
                 teachers={teachers.data ?? []}
-                subjectName={subjectName}
+                subjectGradeLevelLabel={subjectGradeLevelLabel}
                 sectionLabel={sectionLabel}
                 yearLabel={yearLabel}
                 teacherName={teacherName}
@@ -1259,7 +1725,7 @@ function CoursesSection() {
 function CourseRows({
   course,
   teachers,
-  subjectName,
+  subjectGradeLevelLabel,
   sectionLabel,
   yearLabel,
   teacherName,
@@ -1268,7 +1734,7 @@ function CourseRows({
 }: {
   course: Course;
   teachers: Teacher[];
-  subjectName: (id: string) => string;
+  subjectGradeLevelLabel: (id: string) => string;
   sectionLabel: (id: string) => string;
   yearLabel: (id: string) => string;
   teacherName: (id: string) => string;
@@ -1320,7 +1786,7 @@ function CourseRows({
   return (
     <>
       <tr className="border-b border-slate-100">
-        <td className={td}>{subjectName(course.subject_id)}</td>
+        <td className={td}>{subjectGradeLevelLabel(course.subject_grade_level_id)}</td>
         <td className={td}>{sectionLabel(course.section_id)}</td>
         <td className={td}>{yearLabel(course.academic_year_id)}</td>
         <td className={td}>

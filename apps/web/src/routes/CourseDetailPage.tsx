@@ -9,6 +9,7 @@ import type {
   Assignment,
   Course,
   CourseCalendarEvent,
+  CourseGoogleSyncStatus,
   CourseResources,
   CourseScheduleSlot,
   CourseStudent,
@@ -1062,15 +1063,18 @@ function CourseCalendarSection({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="font-display text-xl font-semibold text-brand-900">Calendario del curso</h1>
-        {isStaff && (
-          <button
-            type="button"
-            className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            onClick={() => setIsModalOpen(true)}
-          >
-            Nueva fecha importante
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          <GoogleSyncControls courseId={courseId} />
+          {isStaff && (
+            <button
+              type="button"
+              className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              onClick={() => setIsModalOpen(true)}
+            >
+              Nueva fecha importante
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="rounded-xl border border-brand-100 bg-white p-4">
@@ -1240,6 +1244,103 @@ function CourseCalendarSection({
           }}
           onCreated={() => queryClient.invalidateQueries({ queryKey })}
         />
+      )}
+    </div>
+  );
+}
+
+// Sincronizar/desincronizar ESTE curso con el Google Calendar personal de quien
+// mira la pantalla (sección nueva): cualquiera con acceso al curso, no solo
+// quien lo administra — cada quien sincroniza su propia copia a su propia
+// cuenta. "Sincronizar" reconstruye el calendario secundario dedicado en
+// Google desde cero (ver calendar_sync/service.py::sync_course); si la cuenta
+// de Google todavía no está conectada, el mismo botón manda primero a
+// /perfil (conectar) y a volver aquí.
+function GoogleSyncControls({ courseId }: { courseId: string }) {
+  const queryClient = useQueryClient();
+  const queryKey = ["courses", courseId, "google-sync"];
+  const { data, isLoading } = useQuery<CourseGoogleSyncStatus>({
+    queryKey,
+    queryFn: async () => (await apiClient.get(`/courses/${courseId}/google-sync`)).data,
+  });
+
+  const connectMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post("/me/google-calendar/connect", {
+          return_to: `/courses/${courseId}?tab=calendario`,
+        })
+      ).data.authorize_url as string,
+    onSuccess: (authorizeUrl) => {
+      window.location.href = authorizeUrl;
+    },
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: async () => (await apiClient.post(`/courses/${courseId}/google-sync`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+
+  const unsyncMutation = useMutation({
+    mutationFn: async () => apiClient.delete(`/courses/${courseId}/google-sync`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+
+  if (isLoading || !data) return null;
+
+  const errored = syncMutation.isError || unsyncMutation.isError || connectMutation.isError;
+
+  return (
+    <div className="flex items-center gap-2">
+      {!data.google_connected && (
+        <button
+          type="button"
+          disabled={connectMutation.isPending}
+          onClick={() => connectMutation.mutate()}
+          className="focus-ring rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+        >
+          Conectar y sincronizar con Google
+        </button>
+      )}
+      {data.google_connected && !data.synced && (
+        <button
+          type="button"
+          disabled={syncMutation.isPending}
+          onClick={() => syncMutation.mutate()}
+          className="focus-ring rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+        >
+          Sincronizar con Google Calendar
+        </button>
+      )}
+      {data.google_connected && data.synced && (
+        <>
+          <span className="text-xs text-slate-500">
+            Sincronizado{data.synced_at ? ` el ${formatDateTime(data.synced_at)}` : ""}
+          </span>
+          <button
+            type="button"
+            disabled={syncMutation.isPending}
+            onClick={() => syncMutation.mutate()}
+            className="focus-ring rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+          >
+            Actualizar
+          </button>
+          <button
+            type="button"
+            disabled={unsyncMutation.isPending}
+            onClick={() => {
+              if (confirm("¿Desincronizar este curso de tu Google Calendar?")) {
+                unsyncMutation.mutate();
+              }
+            }}
+            className="focus-ring rounded-md border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-60"
+          >
+            Desincronizar
+          </button>
+        </>
+      )}
+      {errored && (
+        <span className="text-xs text-red-600">No se pudo completar la acción con Google.</span>
       )}
     </div>
   );

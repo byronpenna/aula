@@ -6,10 +6,10 @@ from __future__ import annotations
 from tests import factories as f
 
 
-def _course_payload(structure: dict, subject_id=None, **overrides) -> dict:
+def _course_payload(structure: dict, subject_grade_level_id=None, **overrides) -> dict:
     payload = {
         "section_id": str(structure["section"].id),
-        "subject_id": str(subject_id or structure["subject"].id),
+        "subject_grade_level_id": str(subject_grade_level_id or structure["subject_grade_level"].id),
         "academic_year_id": str(structure["year"].id),
         "starts_on": "2026-01-15",
         "ends_on": "2026-11-15",
@@ -18,13 +18,15 @@ def _course_payload(structure: dict, subject_id=None, **overrides) -> dict:
     return payload
 
 
-def _extra_subject(db_session, school, code: str):
+def _extra_subject_grade_level(db_session, school, structure, code: str):
     from app.modules.academics.models import Subject
 
     subject = Subject(school_id=school.id, code=code, name=f"Materia {code}")
     db_session.add(subject)
     db_session.flush()
-    return subject
+    return f.create_subject_grade_level(
+        db_session, school=school, year=structure["year"], subject=subject, grade=structure["grade"]
+    )
 
 
 def test_teacher_cannot_manage_courses(db_session, client, unique_suffix):
@@ -77,14 +79,14 @@ def test_admin_can_update_and_archive_course(db_session, client, unique_suffix):
     f.add_membership(db_session, school=school, user=admin, role_codes=["school_admin"])
     db_session.commit()
 
-    subject = _extra_subject(db_session, school, f"X{unique_suffix}")
+    subject_grade_level = _extra_subject_grade_level(db_session, school, structure, f"X{unique_suffix}")
     db_session.commit()
 
     headers = f.auth_headers(admin, school_id=school.id)
     create_resp = client.post(
         "/api/v1/courses",
         headers=headers,
-        json=_course_payload(structure, subject_id=subject.id),
+        json=_course_payload(structure, subject_grade_level_id=subject_grade_level.id),
     )
     assert create_resp.status_code == 200, create_resp.text
     course_id = create_resp.json()["id"]

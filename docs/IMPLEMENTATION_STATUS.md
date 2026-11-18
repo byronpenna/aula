@@ -37,6 +37,12 @@
 - **CI** (`.github/workflows/ci.yml`): lint/tipos + pytest con Postgres de servicio + `alembic upgrade head` desde una DB nueva (backend); lint/tipos/build (frontend); jest + `cdk synth --quiet` (infra). No incluye despliegue (no hay OIDC ni cuenta configurada).
 - **Docker Compose**: Postgres + API con hot-reload; `.env`/`.env.example` documentados.
 
+### Académico — materia por grado y rúbricas de evaluación (2026-11-17)
+- **`subject_grade_levels`**: la materia tal como se dicta en un grado puntual de un año académico (ej. "Matemática" en "Segundo de bachillerato", 2026). `Subject` sigue siendo un catálogo genérico reutilizable; esta tabla intermedia es donde cuelga la rúbrica de evaluación, versionada por año académico. `courses.subject_id` se reemplazó por `courses.subject_grade_level_id` (migración con backfill de datos existentes, `7ed0bc44a1b1`): varios cursos (distintas secciones, distintos docentes) que dicten la misma materia en el mismo grado/año comparten así automáticamente la misma rúbrica.
+- **`grading_periods`** (ya existía en el modelo desde Fase 0/1 pero sin ningún endpoint): ahora tiene CRUD completo (`/grading-periods`), requisito para poder definir una rúbrica por período.
+- **Rúbricas y notas** (`rubrics`, `rubric_criteria`, `criterion_grades`, `criterion_grade_revisions`, migración `f5e470e47369`): una rúbrica por materia-grado y período, con criterios de puntaje máximo configurable (la escala total —sobre 10, sobre 100— queda definida por la suma de los criterios, ver "Riesgos conocidos"); notas por alumno y criterio con flujo borrador → publicado (`grade:record` para cargar, `grade:publish` para publicar, reutilizando el permiso ya reservado desde Fase 1) e historial inmutable de cambios (mismo patrón que `submission_revisions`).
+- **Pendiente explícito de esta ampliación**: pantallas de captura/publicación de notas para el docente y de consulta para alumno/tutor (el modelo y los endpoints ya existen; la UI de "Academia" solo cubre la administración del catálogo materia-grado, no la carga de notas día a día).
+
 ## Bugs encontrados y corregidos durante el despliegue real
 
 Ninguno de estos era visible en local (Docker Compose) porque solo se manifiestan en la topología cloud real (Lambda, RDS Proxy, cuenta nueva). Se listan porque cambiaron código de aplicación, no solo infraestructura:
@@ -86,7 +92,7 @@ Ninguno de estos era visible en local (Docker Compose) porque solo se manifiesta
 - Estructura académica completa (traslados de sección, historial), matrícula avanzada.
 - Contenido de curso (`course_units`, `lessons`) y su publicación.
 - Archivos privados (`files`, presigned upload/download, escaneo antimalware) — todavía no implementado; los adjuntos de tareas/entregas no existen en esta entrega.
-- Notas (`grade_items`, `grade_categories`, `grades`, `grade_revisions`), asistencia, exámenes, avisos, reportes, dashboards, outbox/SQS real (el dispatcher sigue siendo un placeholder), cobros opcionales (fase 7).
+- Captura y publicación de notas desde la UI (el modelo de rúbricas/notas ya existe, ver "Académico — materia por grado y rúbricas de evaluación" más arriba), asistencia, exámenes, avisos, reportes, dashboards, outbox/SQS real (el dispatcher sigue siendo un placeholder), cobros opcionales (fase 7).
 - MFA real con Cognito, invitaciones reales, SES con dominio verificado.
 - FKs compuestas `(school_id, parent_id)` en tablas hijas como refuerzo adicional a la validación de aplicación ya existente (documentado como hardening pendiente en `db/base.py::SchoolScopedMixin`).
 - Pruebas E2E Playwright y de carga k6, ambas con script de referencia listo pero sin ejecutar contra el ambiente real.

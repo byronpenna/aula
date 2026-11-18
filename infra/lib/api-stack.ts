@@ -80,6 +80,15 @@ export interface ApiStackProps extends cdk.StackProps {
    * deshabilitada (books/service.py::start_wompi_purchase) — la colecturía
    * manual sigue funcionando igual. */
   wompiPublicKey?: string;
+  /** Client ID de OAuth de Google (sincronizar calendario de curso): no es
+   * secreto (viaja igual en la URL de autorización que arma el backend y es
+   * visible en la consola de Google Cloud de cualquier colaborador del
+   * proyecto), por eso es una variable de entorno simple, igual que
+   * `wompiPublicKey`. Sin definir (el caso hoy, sin credenciales todavía), el
+   * Lambda arranca con GOOGLE_CLIENT_ID vacío y
+   * calendar_sync/service.py::_require_google_configured mantiene la función
+   * deshabilitada con un mensaje claro. */
+  googleClientId?: string;
 }
 
 /**
@@ -120,6 +129,19 @@ export class ApiStack extends cdk.Stack {
     const wompiSecret = new secretsmanager.Secret(this, "WompiSecret", {
       secretName: `aula/${props.environmentName}/wompi`,
       description: "Credenciales de Wompi (libros): private_key, integrity_secret, events_key.",
+      secretStringValue: cdk.SecretValue.unsafePlainText("{}"),
+    });
+
+    // Igual patrón que wompiSecret: placeholder vacío hasta reemplazarlo
+    // manualmente (aws secretsmanager put-secret-value) con `client_secret` (del
+    // OAuth client creado en https://console.cloud.google.com/) y
+    // `token_encryption_key` (llave Fernet para cifrar access/refresh tokens en
+    // `google_calendar_connections`, ver core/config.py::_resolve_google_secrets).
+    // Con "{}" ambos campos quedan en None/el valor de desarrollo fijo en
+    // Settings y la sincronización con Google Calendar queda deshabilitada.
+    const googleSecret = new secretsmanager.Secret(this, "GoogleSecret", {
+      secretName: `aula/${props.environmentName}/google`,
+      description: "Credenciales de Google Calendar: client_secret, token_encryption_key.",
       secretStringValue: cdk.SecretValue.unsafePlainText("{}"),
     });
 
@@ -168,12 +190,20 @@ export class ApiStack extends cdk.Stack {
         APP_BASE_URL: allowedOrigins[0],
         WOMPI_PUBLIC_KEY: props.wompiPublicKey ?? "",
         WOMPI_SECRET_ARN: wompiSecret.secretArn,
+        GOOGLE_CLIENT_ID: props.googleClientId ?? "",
+        GOOGLE_SECRET_ARN: googleSecret.secretArn,
+        // Placeholder hasta más abajo: el dominio real (httpApi.apiEndpoint) solo
+        // se conoce después de crear el HttpApi, que a su vez necesita este
+        // Lambda para su integración — se corrige con addEnvironment() una vez
+        // creado httpApi (ver más abajo).
+        GOOGLE_REDIRECT_URI: "",
       },
     });
 
     props.dbSecret.grantRead(this.apiFunction);
     filesBucket.grantReadWrite(this.apiFunction);
     wompiSecret.grantRead(this.apiFunction);
+    googleSecret.grantRead(this.apiFunction);
     // Alta administrada de usuarios (Fase 3): el único permiso Admin* que necesita
     // el backend hoy es crear la cuenta con una contraseña temporal ya definida en
     // el propio formulario (AdminCreateUser la acepta directamente, sin necesitar
@@ -296,6 +326,27 @@ export class ApiStack extends cdk.Stack {
       methods: [apigwv2.HttpMethod.POST],
       integration,
     });
+
+    // Callback OAuth de Google (sincronizar calendario de curso) sin autorizador,
+    // mismo criterio que el webhook de Wompi: lo invoca el navegador por una
+    // redirección que arma Google (GET con `code`/`state` en la query), nunca un
+    // cliente con JWT de Cognito propio. La verificación real es el `state` de un
+    // solo uso guardado server-side (calendar_sync/service.py::complete_oauth_callback),
+    // no la red.
+    httpApi.addRoutes({
+      path: "/oauth/{proxy+}",
+      methods: [apigwv2.HttpMethod.GET],
+      integration,
+    });
+
+    // Solo ahora se conoce el dominio real (el placeholder vacío puesto al crear
+    // apiFunction más arriba, antes de que existiera httpApi, queda sobreescrito
+    // aquí); debe coincidir con el "Authorized redirect URI" configurado en el
+    // OAuth client de https://console.cloud.google.com/.
+    this.apiFunction.addEnvironment(
+      "GOOGLE_REDIRECT_URI",
+      `${httpApi.apiEndpoint}/oauth/google/callback`,
+    );
 
     new cdk.CfnOutput(this, "HttpApiUrl", { value: httpApi.apiEndpoint });
     new cdk.CfnOutput(this, "FilesBucketName", { value: filesBucket.bucketName });

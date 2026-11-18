@@ -30,6 +30,29 @@ class AcademicYearOut(BaseModel):
     status: str
 
 
+class GradingPeriodCreate(BaseModel):
+    academic_year_id: uuid.UUID
+    name: str
+    starts_on: date
+    ends_on: date
+
+
+class GradingPeriodUpdate(BaseModel):
+    name: str | None = None
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+class GradingPeriodOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    academic_year_id: uuid.UUID
+    name: str
+    starts_on: date
+    ends_on: date
+    status: str
+
+
 class GradeLevelCreate(BaseModel):
     name: str
     sort_order: int = 0
@@ -87,9 +110,30 @@ class SubjectOut(BaseModel):
     status: str
 
 
+class SubjectGradeLevelCreate(BaseModel):
+    academic_year_id: uuid.UUID
+    subject_id: uuid.UUID
+    grade_level_id: uuid.UUID
+
+
+class SubjectGradeLevelUpdate(BaseModel):
+    academic_year_id: uuid.UUID | None = None
+    subject_id: uuid.UUID | None = None
+    grade_level_id: uuid.UUID | None = None
+
+
+class SubjectGradeLevelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    academic_year_id: uuid.UUID
+    subject_id: uuid.UUID
+    grade_level_id: uuid.UUID
+    status: str
+
+
 class CourseCreate(BaseModel):
     section_id: uuid.UUID
-    subject_id: uuid.UUID
+    subject_grade_level_id: uuid.UUID
     academic_year_id: uuid.UUID
     starts_on: date
     ends_on: date
@@ -98,7 +142,7 @@ class CourseCreate(BaseModel):
 
 class CourseUpdate(BaseModel):
     section_id: uuid.UUID | None = None
-    subject_id: uuid.UUID | None = None
+    subject_grade_level_id: uuid.UUID | None = None
     academic_year_id: uuid.UUID | None = None
     starts_on: date | None = None
     ends_on: date | None = None
@@ -109,7 +153,7 @@ class CourseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     section_id: uuid.UUID
-    subject_id: uuid.UUID
+    subject_grade_level_id: uuid.UUID
     academic_year_id: uuid.UUID
     starts_on: date
     ends_on: date
