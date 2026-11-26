@@ -6,6 +6,7 @@ import { LoginPage } from "./routes/LoginPage";
 import { CallbackPage } from "./routes/CallbackPage";
 import { AppShell } from "./routes/AppShell";
 import { MessagesPage } from "./routes/MessagesPage";
+import { NotificationsPage } from "./routes/NotificationsPage";
 import { HomePage } from "./routes/HomePage";
 import { CoursesPage } from "./routes/CoursesPage";
 import { CourseDetailPage } from "./routes/CourseDetailPage";
@@ -66,6 +67,7 @@ function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/notificaciones" element={<NotificationsPage />} />
               <Route path="/reporteria" element={<ConsolidatedReportsPage />} />
               <Route path="/mensajes" element={<MessagesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />

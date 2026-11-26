@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useStudentActivity } from "../lib/useStudentActivity";
 import { useSchoolPermissions } from "../lib/useSchoolPermissions";
+import { useNotifications } from "../lib/notifications";
 import { roleLabel } from "../lib/roles";
 
 // Navegación por rol, con selector de contexto cuando alguien tiene varios roles o
@@ -22,6 +23,8 @@ export function AppShell() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   useStudentActivity(!isInitializing);
+  const { query: notifications } = useNotifications();
+  const unread = notifications.data?.unread ?? 0;
   const roles = me?.memberships.find((m) => m.school_id === activeSchoolId)?.roles ?? [];
   const isSchoolAdmin = roles.includes("school_admin") || roles.includes("coordinator");
   const { data: permissions } = useSchoolPermissions(roles.includes("school_admin") && !isInitializing);
@@ -40,11 +43,12 @@ export function AppShell() {
   const navItems = [
     { to: "/", label: "Inicio", end: true },
     { to: "/courses", label: "Cursos", end: false },
+    { to: "/notificaciones", label: unread ? `Notificaciones (${unread})` : "Notificaciones", end: true },
     ...(roles.includes("student") ? [{ to: "/mensajes", label: "Mensajes", end: false }] : []),
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),
-    ...(canViewReports ? [{ to: "/reporteria", label: "Reportería", end: true }] : []),
+    ...(canViewReports ? [{ to: "/reporteria", label: "Reportería", end: false }] : []),
     ...(isSchoolAdmin
       ? [{ to: "/admin", label: "Administración", end: false }]
       : []),
@@ -52,7 +56,7 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-brand-50/40">
-      <header className="border-b border-brand-100 bg-white">
+      <header className="border-b border-brand-100 bg-white print:hidden">
         <div className="mx-auto max-w-screen-2xl px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3">
             <Link className="focus-ring flex items-center gap-2.5 rounded-md" to="/">
