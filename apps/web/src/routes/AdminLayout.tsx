@@ -21,6 +21,7 @@ const sections: { title?: string; items: AdminNavItem[] }[] = [
       { to: "/admin/academics", label: "Academia", icon: "academics", permission: "academics:manage" },
       { to: "/admin/students", label: "Alumnos", icon: "student", permission: "enrollment:manage" },
       { to: "/admin/guardians", label: "Tutores", icon: "guardians", permission: "guardian_link:manage" },
+      { to: "/admin/conduct", label: "Conducta", icon: "conduct", permission: "conduct:manage" },
       { to: "/admin/books", label: "Libros y compras", icon: "book", permission: "books:manage" },
     ],
   },

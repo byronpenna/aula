@@ -11,6 +11,7 @@ const categories: Record<NotificationItem["kind"], string> = {
   grade: "Notas",
   message: "Mensajes",
   payment: "Pagos",
+  conduct: "Conducta",
 };
 
 export function NotificationsPage() {

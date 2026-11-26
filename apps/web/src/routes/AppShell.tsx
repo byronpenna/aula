@@ -45,6 +45,7 @@ export function AppShell() {
     { to: "/courses", label: "Cursos", end: false },
     { to: "/notificaciones", label: unread ? `Notificaciones (${unread})` : "Notificaciones", end: true },
     ...(roles.includes("student") ? [{ to: "/mensajes", label: "Mensajes", end: false }] : []),
+    ...(roles.includes("student") ? [{ to: "/conducta", label: "Mi conducta", end: true }] : []),
     { to: "/books", label: "Libros", end: false },
     { to: "/mis-libros", label: "Mi biblioteca", end: false },
     ...(roles.includes("guardian") ? [{ to: "/my-students", label: "Mis hijos", end: false }] : []),

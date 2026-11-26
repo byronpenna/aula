@@ -4,7 +4,7 @@ import { apiClient } from "./apiClient";
 
 export interface NotificationItem {
   key: string;
-  kind: "assignment" | "grade" | "message" | "payment";
+  kind: "assignment" | "grade" | "message" | "payment" | "conduct";
   title: string;
   detail: string;
   href: string;

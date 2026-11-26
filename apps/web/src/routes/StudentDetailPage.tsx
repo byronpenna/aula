@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { StudentReportsSection } from "../components/StudentReportsSection";
+import { StudentConductCard } from "../components/StudentConductCard";
 import { useAuth } from "../context/AuthContext";
 import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 import { StudentAvatar } from "../components/StudentAvatar";
@@ -134,6 +135,8 @@ export function StudentDetailPage() {
       </div>
 
       {studentId && canRequestReport && <StudentReportsSection studentId={studentId} />}
+
+      {studentId && <StudentConductCard studentId={studentId} />}
 
       {studentId && courses.data && courses.data.length > 0 && (
         <StudentGradesSection studentId={studentId} courses={courses.data} />

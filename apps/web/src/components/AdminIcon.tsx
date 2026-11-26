@@ -16,6 +16,7 @@ const symbols = {
   enrollment: <><circle cx="7.1" cy="6.4" r="3" /><path d="M1.9 16.7v-1.2a5.2 5.2 0 0 1 9.8-2.6m3.6-5v5m-2.5-2.5h5" /></>,
   period: <><circle cx="10" cy="10" r="7.5" /><path d="M10 5.6v4.8l3.1 1.8" /></>,
   menu: <path d="M2.5 4.5h15v11h-15zM7.8 4.5v11" />,
+  conduct: <path d="M4 18V2.8m0 .7c3.9-2 7.6 2 12 0v8c-4.4 2-8.1-2-12 0" />,
 };
 
 export type AdminIconName = keyof typeof symbols | "calendar";

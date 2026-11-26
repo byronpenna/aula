@@ -58,6 +58,7 @@ import { CoursePostsSection } from "../components/CoursePostsSection";
 import { CourseGradesSection } from "../components/CourseGradesSection";
 import { EvaluationsSection } from "../components/EvaluationsSection";
 import { AttendanceSection } from "../components/AttendanceSection";
+import { ConductSection } from "../components/ConductSection";
 import { useAuth } from "../context/AuthContext";
 
 // pdf.js pesa bastante (visor + worker); se carga bajo demanda recién al abrir
@@ -74,7 +75,8 @@ type TabKey =
   | "mensajes"
   | "evaluaciones"
   | "notas"
-  | "asistencia";
+  | "asistencia"
+  | "conducta";
 const TABS: { key: TabKey; label: string }[] = [
   { key: "tareas", label: "Tareas" },
   { key: "recursos", label: "Recursos" },
@@ -91,6 +93,7 @@ const TABS: { key: TabKey; label: string }[] = [
 const STAFF_TABS: { key: TabKey; label: string }[] = [
   ...TABS,
   { key: "asistencia", label: "Asistencia" },
+  { key: "conducta", label: "Conducta" },
 ];
 
 // max_score se mantiene como string en el formulario (los inputs HTML son texto) y
@@ -174,8 +177,8 @@ export function CourseDetailPage() {
   return (
     <div className="space-y-4">
       {courseId && <CourseNameHeader courseId={courseId} isStaff={isStaff} />}
-      {courseId && canManageCourse && <CourseSettingsPanel key={courseId} courseId={courseId} />}
-      {isStaff && courseId && <CourseStudentsSection key={courseId} courseId={courseId} />}
+      {courseId && canManageCourse && <CourseSettingsPanel key={`settings-${courseId}`} courseId={courseId} />}
+      {isStaff && courseId && <CourseStudentsSection key={`students-${courseId}`} courseId={courseId} />}
 
       <div className="flex flex-wrap gap-1 border-b border-brand-100" role="tablist">
         {(isStaff ? STAFF_TABS : TABS).map((t) => (
@@ -197,7 +200,7 @@ export function CourseDetailPage() {
       </div>
 
       {tab === "recursos" && courseId && (
-        <CourseResourcesSection key={courseId} courseId={courseId} isStaff={isStaff} />
+        <CourseResourcesSection key={`resources-${courseId}`} courseId={courseId} isStaff={isStaff} />
       )}
 
       {tab === "calendario" && courseId && (
@@ -225,8 +228,12 @@ export function CourseDetailPage() {
 
       {tab === "notas" && courseId && <CourseGradesSection courseId={courseId} />}
 
+      {tab === "conducta" && courseId && isStaff && (
+        <ConductSection key={`conduct-${courseId}`} courseId={courseId} />
+      )}
+
       {tab === "asistencia" && courseId && isStaff && (
-        <AttendanceSection key={courseId} courseId={courseId} />
+        <AttendanceSection key={`attendance-${courseId}`} courseId={courseId} />
       )}
 
       {tab === "tareas" && (

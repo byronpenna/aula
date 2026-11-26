@@ -8,6 +8,8 @@ import { CallbackPage } from "./routes/CallbackPage";
 import { AppShell } from "./routes/AppShell";
 import { MessagesPage } from "./routes/MessagesPage";
 import { NotificationsPage } from "./routes/NotificationsPage";
+import { ConductAdminPage } from "./routes/ConductAdminPage";
+import { MyConductPage } from "./routes/MyConductPage";
 import { HomePage } from "./routes/HomePage";
 import { CoursesPage } from "./routes/CoursesPage";
 import { CourseDetailPage } from "./routes/CourseDetailPage";
@@ -71,6 +73,7 @@ function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/notificaciones" element={<NotificationsPage />} />
+              <Route path="/conducta" element={<MyConductPage />} />
               <Route path="/reporteria" element={<ConsolidatedReportsPage />} />
               <Route path="/reporteria/seguimiento" element={<EarlyFollowupPage />} />
               <Route path="/mensajes" element={<MessagesPage />} />
@@ -86,6 +89,7 @@ function App() {
                 <Route path="/admin/academics" element={<AcademicsAdminPage />} />
                 <Route path="/admin/students" element={<StudentsAdminPage />} />
                 <Route path="/admin/guardians" element={<GuardiansAdminPage />} />
+                <Route path="/admin/conduct" element={<ConductAdminPage />} />
                 <Route path="/admin/users" element={<AdminUsersPage />} />
                 <Route path="/admin/roles" element={<AdminRolesPage />} />
                 <Route path="/admin/billing" element={<BillingAdminPage />} />
