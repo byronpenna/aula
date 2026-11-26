@@ -16,6 +16,7 @@ import { MyBooksPage } from "./routes/MyBooksPage";
 import { MyProfilePage } from "./routes/MyProfilePage";
 import { BooksAdminPage } from "./routes/BooksAdminPage";
 import { AssignmentDetailPage } from "./routes/AssignmentDetailPage";
+import { FamilyPaymentsPage, FamilyReceiptPage } from "./routes/FamilyPaymentsPage";
 import { MyStudentsPage } from "./routes/MyStudentsPage";
 import { StudentDetailPage } from "./routes/StudentDetailPage";
 import { StudentSubmissionsPage } from "./routes/StudentSubmissionsPage";
@@ -91,6 +92,8 @@ function App() {
                 <Route path="/admin/books" element={<BooksAdminPage />} />
               </Route>
               <Route path="/students/:studentId" element={<StudentDetailPage />} />
+              <Route path="/students/:studentId/payments" element={<FamilyPaymentsPage />} />
+              <Route path="/students/:studentId/payments/receipts/:receiptId" element={<FamilyReceiptPage />} />
               <Route path="/students/:studentId/submissions" element={<StudentSubmissionsPage />} />
             </Route>
           </Routes>

@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { apiClient } from "../lib/apiClient";
 import type { LinkedStudent } from "../lib/types";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 
 // Tutor: selector de hijos vinculados; nunca búsqueda libre de otros alumnos (sección 10).
 export function MyStudentsPage() {
+  const { me } = useAuth();
   const { data, isLoading, error } = useQuery<LinkedStudent[]>({
-    queryKey: ["me", "students"],
+    queryKey: ["me", "students", me?.id],
     queryFn: async () => (await apiClient.get("/me/students")).data,
   });
 
@@ -34,10 +36,10 @@ export function MyStudentsPage() {
         {data.map((student) => {
           const name = student.display_name ?? student.student_number;
           return (
-            <li key={student.student_id}>
+            <li key={student.student_id} className="rounded-xl border border-brand-100 bg-white shadow-sm">
               <Link
                 to={`/students/${student.student_id}/submissions`}
-                className="focus-ring flex items-center gap-3 rounded-xl border border-brand-100 bg-white p-4 shadow-sm transition hover:border-brand-300 hover:shadow-md"
+                className="focus-ring flex items-center gap-3 rounded-t-xl p-4 transition hover:bg-brand-50"
               >
                 <span
                   aria-hidden="true"
@@ -52,6 +54,14 @@ export function MyStudentsPage() {
                   </p>
                 </div>
               </Link>
+              <div className="border-t border-brand-100 px-4 py-2">
+                <Link
+                  to={`/students/${student.student_id}/payments?school_id=${student.school_id}`}
+                  className="focus-ring rounded text-sm font-medium text-brand-700 hover:underline"
+                >
+                  Ver pagos
+                </Link>
+              </div>
             </li>
           );
         })}
