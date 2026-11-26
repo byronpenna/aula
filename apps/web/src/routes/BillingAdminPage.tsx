@@ -1,3 +1,4 @@
+import { DatePicker } from "../components/DatePicker";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ import { formatMoney as money, formatMonth } from "../lib/money";
 
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
 const smallBtn =
-  "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+  "admin-row-action focus-ring";
 
 function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
@@ -297,11 +298,18 @@ function PlanCard({
             {installments.length === 0 ? "sin mensualidades" : `${installments.length} cuotas`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             className={smallBtn}
-            onClick={() => setIsEditingMonths((v) => !v)}
+            aria-expanded={isEditingMonths}
+            disabled={setInstallmentsMutation.isPending}
+            onClick={() => {
+              setFirstDueDate("");
+              setCount(10);
+              setInstallmentsMutation.reset();
+              setIsEditingMonths(!isEditingMonths);
+            }}
           >
             {isEditingMonths
               ? "Cancelar"
@@ -315,7 +323,7 @@ function PlanCard({
           <StatusBadge status={plan.status} />
           {confirmingDelete ? (
             <>
-              <span className="text-xs text-slate-600">¿Eliminar este plan?</span>
+              <span className="text-xs text-slate-600">¿Eliminar el plan «{plan.name}»?</span>
               <button
                 type="button"
                 onClick={() => deleteMutation.mutate()}
@@ -352,13 +360,13 @@ function PlanCard({
           }}
         >
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">
+            <label htmlFor={`first-due-date-${plan.id}`} className="mb-1 block text-xs font-medium text-slate-600">
               Fecha de la primera cuota
             </label>
-            <input
-              type="date"
+            <DatePicker
+              id={`first-due-date-${plan.id}`}
               value={firstDueDate}
-              onChange={(e) => setFirstDueDate(e.target.value)}
+              onChange={setFirstDueDate}
               className={inputClass}
             />
           </div>
@@ -478,10 +486,10 @@ function EnrolledStudentsSection({ yearId }: { yearId: string }) {
                     {student.has_payment_plan ? "Plan asignado" : "Sin plan asignado"}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {assigningStudentId === student.id ? (
                     <form
-                      className="flex items-center gap-2"
+                      className="flex flex-wrap items-center gap-2"
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (selectedPlanId) {

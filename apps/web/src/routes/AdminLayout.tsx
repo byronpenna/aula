@@ -1,113 +1,126 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { AdminIcon, type AdminIconName } from "../components/AdminIcon";
+import { ChevronDownIcon, ChevronRightIcon } from "../components/icons";
 import { useSchoolPermissions } from "../lib/useSchoolPermissions";
 
-// Shell de administración (01-DISENO-Y-BRANDING.md §4 "Sidebar"): vive DENTRO del
-// <Outlet/> de AppShell, no repite header/autenticación. Cada sección solo aparece
-// si el permiso correspondiente existe de verdad en el backend — nunca un enlace a
-// un módulo sin implementar (06-PRUEBAS-Y-CRITERIOS.md §6: "no dejar botones
-// decorativos"). El backend vuelve a exigir el permiso en cada endpoint; esto es
-// solo para no ofrecer una puerta que el propio servidor va a cerrar.
-interface NavSection {
-  title?: string;
-  requiresPermission?: string;
-  items: { to: string; label: string; end: boolean }[];
+interface AdminNavItem {
+  to: string;
+  label: string;
+  icon: AdminIconName;
+  permission: string;
 }
 
-const NAV_SECTIONS: NavSection[] = [
-  { items: [{ to: "/admin", label: "Inicio", end: true }] },
+const sections: { title?: string; items: AdminNavItem[] }[] = [
   {
-    title: "Academia",
-    requiresPermission: "academics:manage",
-    items: [{ to: "/admin/academics", label: "Academia", end: false }],
+    items: [{ to: "/admin", label: "Resumen", icon: "dashboard", permission: "academics:manage" }],
   },
   {
-    title: "Alumnos",
-    requiresPermission: "enrollment:manage",
-    items: [{ to: "/admin/students", label: "Alumnos", end: false }],
-  },
-  {
-    title: "Tutores",
-    requiresPermission: "guardian_link:manage",
-    items: [{ to: "/admin/guardians", label: "Tutores", end: false }],
-  },
-  {
-    title: "Usuarios",
-    requiresPermission: "users:manage",
+    title: "Gestión escolar",
     items: [
-      { to: "/admin/users", label: "Usuarios", end: false },
-      { to: "/admin/roles", label: "Roles y permisos", end: false },
+      { to: "/admin/academics", label: "Academia", icon: "academics", permission: "academics:manage" },
+      { to: "/admin/students", label: "Alumnos", icon: "student", permission: "enrollment:manage" },
+      { to: "/admin/guardians", label: "Tutores", icon: "guardians", permission: "guardian_link:manage" },
+      { to: "/admin/books", label: "Libros y compras", icon: "book", permission: "books:manage" },
     ],
   },
   {
-    title: "Pagos",
-    requiresPermission: "billing:manage",
+    title: "Accesos",
     items: [
-      { to: "/admin/billing", label: "Planes de pago", end: false },
-      { to: "/admin/accounting", label: "Contabilidad", end: false },
+      { to: "/admin/users", label: "Usuarios", icon: "users", permission: "users:manage" },
+      { to: "/admin/roles", label: "Roles y permisos", icon: "shield", permission: "users:manage" },
     ],
   },
   {
-    title: "Libros",
-    requiresPermission: "books:manage",
-    items: [{ to: "/admin/books", label: "Catálogo y compras", end: false }],
+    title: "Finanzas",
+    items: [
+      { to: "/admin/billing", label: "Planes de pago", icon: "wallet", permission: "billing:manage" },
+      { to: "/admin/accounting", label: "Contabilidad", icon: "accounting", permission: "billing:manage" },
+    ],
   },
 ];
 
 export function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const { data: permissions } = useSchoolPermissions();
+  const visibleSections = sections.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => permissions?.permissions.includes(item.permission)),
+  })).filter((section) => section.items.length > 0);
 
-  const sections = NAV_SECTIONS.filter(
-    (section) =>
-      !section.requiresPermission || permissions?.permissions.includes(section.requiresPermission),
-  );
+  function closeMenu() {
+    if (mobileOpen) {
+      setMobileOpen(false);
+      menuButton.current?.focus();
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-start">
-      <button
-        type="button"
-        onClick={() => setMobileOpen((v) => !v)}
-        className="focus-ring inline-flex items-center gap-2 self-start rounded-md border border-brand-200 bg-white px-3 py-1.5 text-sm font-medium text-brand-900 md:hidden"
-        aria-expanded={mobileOpen}
-        aria-controls="admin-sidebar"
-      >
-        {mobileOpen ? "Cerrar menú" : "Menú de administración"}
-      </button>
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:gap-6">
+      {visibleSections.length > 0 && (
+        <aside
+          className="w-full shrink-0 rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-900/5 xl:w-58 print:hidden"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closeMenu();
+          }}
+        >
+          <button
+            type="button"
+            ref={menuButton}
+            onClick={() => setMobileOpen((open) => !open)}
+            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-xl px-4 py-2.5 text-left text-sm font-semibold text-brand-900 hover:bg-brand-50 xl:hidden"
+            aria-expanded={mobileOpen}
+            aria-controls="admin-sidebar"
+          >
+            <AdminIcon name="menu" className="size-5 text-brand-700" />
+            Menú de administración
+            <ChevronDownIcon className={`ml-auto size-4 text-brand-700 ${mobileOpen ? "rotate-180" : ""}`} />
+          </button>
 
-      <aside
-        id="admin-sidebar"
-        className={`${mobileOpen ? "block" : "hidden"} w-full shrink-0 rounded-xl border border-brand-100 bg-white p-3 md:block md:w-56`}
-      >
-        <nav aria-label="Administración" className="flex flex-col gap-3">
-          {sections.map((section, index) => (
-            <div key={section.title ?? `section-${index}`} className="flex flex-col gap-1">
-              {section.title && (
-                <p className="px-3 text-xs font-semibold uppercase tracking-wide text-brand-700">
-                  {section.title}
-                </p>
-              )}
-              {section.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `focus-ring rounded-md px-3 py-2 text-sm font-medium ${
-                      isActive ? "bg-brand-600 text-white" : "text-brand-900 hover:bg-brand-50"
-                    }`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-      </aside>
+          <nav
+            id="admin-sidebar"
+            aria-label="Administración"
+            className={`${mobileOpen ? "block" : "hidden"} divide-y divide-slate-100 border-t border-brand-100 px-3 xl:block xl:border-t-0`}
+          >
+            {visibleSections.map((section) => (
+              <div key={section.title ?? "resumen"} className="py-3">
+                {section.title && (
+                  <p className="mb-1.5 px-3 text-xs font-semibold tracking-wide text-slate-600">
+                    {section.title}
+                  </p>
+                )}
+                <ul aria-label={section.title} className="space-y-0.5">
+                  {section.items.map((item) => (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        end={item.to === "/admin"}
+                        onClick={closeMenu}
+                        className={({ isActive }) =>
+                          `focus-ring group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors motion-reduce:transition-none ${
+                            isActive ? "bg-brand-600 font-semibold text-white" : "font-medium text-brand-900 hover:bg-brand-50"
+                          }`
+                        }
+                      >
+                        {({ isActive }) => (
+                          <>
+                            <AdminIcon name={item.icon} className={`size-[18px] shrink-0 ${isActive ? "" : "text-slate-500 group-hover:text-brand-700"}`} />
+                            {item.label}
+                            {isActive && <ChevronRightIcon className="ml-auto size-3.5 shrink-0" />}
+                          </>
+                        )}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </aside>
+      )}
 
-      <div className="min-w-0 flex-1">
+      <div className="admin-content min-w-0 flex-1">
         <Outlet />
       </div>
     </div>

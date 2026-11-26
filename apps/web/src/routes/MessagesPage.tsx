@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { MessageThread } from "../components/MessageThread";
@@ -26,7 +27,8 @@ export function MessagesPage() {
 
 function Inbox({ schoolId, userId }: { schoolId: string; userId: string }) {
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selected = searchParams.get("contacto");
   const inboxKey = ["direct-messages", schoolId, userId];
   const contacts = useQuery({
     queryKey: [...inboxKey, "contacts"],
@@ -64,7 +66,7 @@ function Inbox({ schoolId, userId }: { schoolId: string; userId: string }) {
                 <button
                   type="button"
                   aria-pressed={selected === contact.id}
-                  onClick={() => setSelected(contact.id)}
+                  onClick={() => setSearchParams({ contacto: contact.id })}
                   className={"focus-ring w-full rounded-md px-3 py-2 text-left text-sm text-brand-900 " +
                     (selected === contact.id ? "bg-brand-100" : "hover:bg-brand-50")}
                 >

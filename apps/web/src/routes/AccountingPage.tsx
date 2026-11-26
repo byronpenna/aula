@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../lib/apiClient";
@@ -16,7 +17,7 @@ import { EFFECTIVE_STATUS_CLASS, EFFECTIVE_STATUS_LABEL, PAYMENT_METHOD_LABEL } 
 
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
 const smallBtn =
-  "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+  "admin-row-action focus-ring";
 const th = "px-2 py-1.5 text-left text-xs font-medium text-brand-700";
 const td = "px-2 py-1.5 text-sm text-slate-700";
 
@@ -50,9 +51,10 @@ export function AccountingPage() {
     queryFn: async () => (await apiClient.get("/sections")).data,
   });
 
-  const [selectedYearId, setSelectedYearId] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedYearId = searchParams.get("anio");
   const yearId =
-    selectedYearId ||
+    years.data?.find((year) => year.id === selectedYearId)?.id ||
     years.data?.find((y) => y.status === "active")?.id ||
     years.data?.[0]?.id ||
     "";
@@ -112,7 +114,7 @@ export function AccountingPage() {
             <select
               value={yearId}
               onChange={(e) => {
-                setSelectedYearId(e.target.value);
+                setSearchParams({ anio: e.target.value });
                 setSectionId("");
               }}
               className={inputClass}
@@ -173,12 +175,12 @@ export function AccountingPage() {
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-brand-100">
-                <th className={th}>Alumno</th>
-                <th className={th}>Matrícula</th>
-                <th className={th}>Grado</th>
-                <th className={th}>Sección</th>
-                <th className={th}>Plan</th>
-                <th className={th}>Acciones</th>
+                <th scope="col" className={th}>Alumno</th>
+                <th scope="col" className={th}>Matrícula</th>
+                <th scope="col" className={th}>Grado</th>
+                <th scope="col" className={th}>Sección</th>
+                <th scope="col" className={th}>Plan</th>
+                <th scope="col" className={th}>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -199,6 +201,8 @@ export function AccountingPage() {
                           <button
                             type="button"
                             className={smallBtn}
+                            aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? "Ocultar cobro" : "Cobrar"} · ${studentLabel(student)}`}
                             onClick={() => setExpandedStudentId(isExpanded ? null : student.id)}
                           >
                             {isExpanded ? "Ocultar" : "Cobrar"}

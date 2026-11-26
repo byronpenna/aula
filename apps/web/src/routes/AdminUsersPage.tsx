@@ -13,7 +13,7 @@ import { CloseIcon } from "../components/icons";
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
 const th = "px-2 py-1.5 text-left text-xs font-medium text-brand-700";
 const td = "px-2 py-1.5 text-sm text-slate-700";
-const actionBtn = "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+const actionBtn = "admin-row-action focus-ring";
 
 // Genera una contraseña que ya cumple la política real del User Pool de Cognito
 // (infra/lib/identity-stack.ts: 12+ caracteres, mayúscula, minúscula, dígito) — se
@@ -324,11 +324,11 @@ function AdminUsersContent() {
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-brand-100">
-                <th className={th}>Nombre</th>
-                <th className={th}>Usuario / correo</th>
-                <th className={th}>Roles</th>
-                <th className={th}>Estado</th>
-                <th className={th}>Acciones</th>
+                <th scope="col" className={th}>Nombre</th>
+                <th scope="col" className={th}>Usuario / correo</th>
+                <th scope="col" className={th}>Roles</th>
+                <th scope="col" className={th}>Estado</th>
+                <th scope="col" className={th}>Acciones</th>
               </tr>
             </thead>
             <tbody>

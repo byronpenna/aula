@@ -123,6 +123,8 @@ function RoleDetail({ role, allPermissions }: { role: RoleSummary; allPermission
     },
   });
 
+  const dirty = selectedCodes.size !== role.permission_codes.length || role.permission_codes.some((code) => !selectedCodes.has(code));
+
   function toggle(code: string) {
     setSelectedCodes((prev) => {
       const next = new Set(prev);
@@ -141,7 +143,7 @@ function RoleDetail({ role, allPermissions }: { role: RoleSummary; allPermission
   return (
     <div className="space-y-4">
       <section className="rounded-xl border border-brand-100 bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-brand-900">{role.name}</h2>
             <p className="text-xs text-slate-500">
@@ -149,14 +151,20 @@ function RoleDetail({ role, allPermissions }: { role: RoleSummary; allPermission
               {role.version}
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {dirty && <button type="button" className="admin-row-action focus-ring" disabled={saveMutation.isPending}
+              onClick={() => { setSelectedCodes(new Set(role.permission_codes)); saveMutation.reset(); }}>
+              Descartar cambios
+            </button>}
           <button
             type="button"
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
+            disabled={!dirty || conflict || saveMutation.isPending}
             className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
           >
-            Guardar permisos
+            {saveMutation.isPending ? "Guardando…" : "Guardar permisos"}
           </button>
+          </div>
         </div>
 
         {conflict && (
@@ -180,6 +188,7 @@ function RoleDetail({ role, allPermissions }: { role: RoleSummary; allPermission
                       <input
                         type="checkbox"
                         className="mt-0.5"
+                        disabled={saveMutation.isPending}
                         checked={selectedCodes.has(p.code)}
                         onChange={() => toggle(p.code)}
                       />

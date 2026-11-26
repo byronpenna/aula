@@ -16,7 +16,7 @@ import { PURCHASE_METHOD_LABEL, PURCHASE_STATUS_CLASS, PURCHASE_STATUS_LABEL } f
 
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
 const smallBtn =
-  "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+  "admin-row-action focus-ring";
 
 // Administración del catálogo de libros (módulo nuevo, permiso books:manage):
 // crear/editar/archivar libros, subir el archivo digital de cada uno, y
@@ -257,6 +257,7 @@ function BookCard({
       <div className="mt-3 flex items-center gap-2">
         <input
           ref={inputRef}
+          aria-label={`Subir una versión de ${book.title}`}
           type="file"
           accept="application/pdf,application/epub+zip"
           onChange={onFileSelected}
@@ -265,7 +266,7 @@ function BookCard({
         />
         {uploadMutation.isPending && <p className="text-xs text-slate-500">Subiendo…</p>}
       </div>
-      <p className="mt-1 text-xs text-slate-400">
+      <p className="mt-1 text-xs text-slate-600">
         Cada archivo subido queda como una versión nueva en el historial; la primera versión de un
         libro se activa sola, las siguientes hay que activarlas desde "Ver versiones".
       </p>
