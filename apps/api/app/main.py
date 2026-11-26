@@ -9,6 +9,7 @@ from app.core.logging import configure_logging, install_request_logging
 from app.modules.academics.bulk_enrollment import router as enrollment_batch_router
 from app.modules.academics.router import router as academics_router
 from app.modules.attendance.router import router as attendance_router
+from app.modules.billing.family import router as family_payments_router
 from app.modules.billing.router import router as billing_router
 from app.modules.books.router import router as books_router
 from app.modules.books.router import webhook_router as books_webhook_router
@@ -58,6 +59,7 @@ app.include_router(messaging_router, prefix=api_v1)
 app.include_router(notifications_router, prefix=api_v1)
 app.include_router(files_router, prefix=api_v1)
 app.include_router(billing_router, prefix=api_v1)
+app.include_router(family_payments_router, prefix=api_v1)
 app.include_router(books_router, prefix=api_v1)
 app.include_router(public_site_router, prefix=api_v1)
 app.include_router(student_activity_router, prefix=api_v1)

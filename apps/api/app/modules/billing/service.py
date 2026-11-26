@@ -395,14 +395,14 @@ def get_student_payment_plan(
     return assignment, plan, installments
 
 
-def effective_status(installment: StudentInstallment) -> str:
+def effective_status(installment: StudentInstallment, *, today: date | None = None) -> str:
     """"paid" | "pending" | "overdue" (sección nueva, nunca guardado): una
     mensualidad "pending" cuya fecha ya pasó se reporta "en mora" al leer, sin
     necesidad de un job que la actualice — se recalcula en cada lectura contra la
     fecha de hoy."""
     if installment.status == "paid":
         return "paid"
-    if installment.due_date < date.today():
+    if installment.due_date < (today or date.today()):
         return "overdue"
     return "pending"
 
