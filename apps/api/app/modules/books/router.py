@@ -15,6 +15,7 @@ from app.core.deps import (
 )
 from app.core.permissions import BOOKS_MANAGE, BOOKS_READ
 from app.db.session import get_db
+from app.modules.books import payment_gateways
 from app.modules.books import service as books_service
 from app.modules.books.models import Book, BookAnnotation
 from app.modules.books.schemas import (
@@ -35,6 +36,7 @@ from app.modules.identity.models import User
 from app.modules.identity.schemas import StudentProfileOut
 
 router = APIRouter(tags=["books"])
+router.include_router(payment_gateways.router)
 # Sin prefijo /api/v1 a propósito (igual que public_site_public_router en
 # main.py): en infra/lib/api-stack.ts esta ruta va sin autorizador de Cognito,
 # porque la llama el servidor de Wompi, no un usuario autenticado.
@@ -346,6 +348,7 @@ def start_wompi_purchase(
     user: User = Depends(get_current_user),
     current: CurrentMembership = Depends(require_permission(BOOKS_READ)),
 ):
+    payment_gateways.require_wompi(db, current)
     checkout = books_service.start_wompi_purchase(db, settings, current, user.id, book_id)
     return WompiCheckoutOut(**checkout)
 

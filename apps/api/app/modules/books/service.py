@@ -739,7 +739,7 @@ def handle_wompi_webhook(db: Session, settings: Settings, payload: dict) -> None
         raise UnprocessableError("El evento no trae una referencia de transacción.")
 
     purchase = books_repo.get_purchase_by_reference(db, reference)
-    if purchase is None or purchase.status == "paid":
+    if purchase is None or purchase.method != "wompi" or purchase.status == "paid":
         return  # referencia desconocida, o evento repetido sobre una compra ya confirmada
 
     if wompi_status == "APPROVED":

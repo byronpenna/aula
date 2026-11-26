@@ -35,6 +35,7 @@ const sections: { title?: string; items: AdminNavItem[] }[] = [
     title: "Finanzas",
     items: [
       { to: "/admin/billing", label: "Planes de pago", icon: "wallet", permission: "billing:manage" },
+      { to: "/admin/payment-gateways", label: "Pasarelas de pago", icon: "wallet", permission: "books:manage" },
       { to: "/admin/accounting", label: "Contabilidad", icon: "accounting", permission: "billing:manage" },
     ],
   },

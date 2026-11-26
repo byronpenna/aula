@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # todo queda `None`/apagado por defecto. Con estos campos vacíos,
     # books/service.py::start_wompi_purchase rechaza la compra online con un
     # mensaje claro, pero la colecturía manual funciona igual sin ellos.
+    paypal_client_id: str | None = None
+    paypal_client_secret: str | None = None
+    paypal_live: bool = False
+    payment_return_origin: str | None = None
     wompi_public_key: str | None = None
     wompi_private_key: str | None = None
     wompi_integrity_secret: str | None = None

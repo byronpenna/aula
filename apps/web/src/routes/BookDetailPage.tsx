@@ -1,20 +1,38 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../context/AuthContext";
 import { apiClient } from "../lib/apiClient";
 import type { Book, WompiCheckout } from "../lib/types";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { formatMoney as money } from "../lib/money";
 
-// Detalle + compra de un libro (módulo nuevo). "Comprar con Wompi" solo se
-// habilita si hay una llave pública configurada (VITE_WOMPI_PUBLIC_KEY); sin
-// ella, el botón explica que el pago en línea todavía no está disponible — la
-// colecturía manual (Administración > Libros) no depende de esto.
 export function BookDetailPage() {
   const { bookId } = useParams<{ bookId: string }>();
   const [checkoutError, setCheckoutError] = useState<unknown>(null);
-  const wompiPublicKeyConfigured = Boolean(import.meta.env.VITE_WOMPI_PUBLIC_KEY);
+  const [params, setParams] = useSearchParams();
+  const orderId = params.get("paypal") === "return" ? params.get("token") : null;
+  const queryClient = useQueryClient();
+  const { activeSchoolId } = useAuth();
+  const gateway = useQuery({
+    queryKey: ["payment-gateway", activeSchoolId],
+    queryFn: async () => (await apiClient.get<{ provider: "wompi" | "paypal"; available: boolean }>("/payment-gateway")).data,
+    staleTime: 0,
+  });
+  const configured = gateway.data?.available;
+  const providerName = gateway.data?.provider === "paypal" ? "PayPal" : "Wompi";
+
+  const capture = useMutation({
+    mutationFn: async () => {
+      await apiClient.post(`/books/${bookId}/purchases/paypal/capture`, { order_id: orderId });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["books"] });
+      await queryClient.invalidateQueries({ queryKey: ["my-books"] });
+      setParams({}, { replace: true });
+    },
+  });
 
   const { data: book, isLoading, error } = useQuery<Book>({
     queryKey: ["books", bookId],
@@ -23,9 +41,17 @@ export function BookDetailPage() {
   });
 
   const checkoutMutation = useMutation({
-    mutationFn: async () =>
-      (await apiClient.post<WompiCheckout>(`/books/${bookId}/purchases/wompi`)).data,
+    mutationFn: async () => {
+      if (gateway.data?.provider === "paypal") {
+        return (await apiClient.post<{ checkout_url: string }>(`/books/${bookId}/purchases/paypal`)).data;
+      }
+      return (await apiClient.post<WompiCheckout>(`/books/${bookId}/purchases/wompi`)).data;
+    },
     onSuccess: (checkout) => {
+      if ("checkout_url" in checkout) {
+        window.location.assign(checkout.checkout_url);
+        return;
+      }
       const params = new URLSearchParams({
         "public-key": checkout.public_key,
         currency: checkout.currency,
@@ -60,28 +86,35 @@ export function BookDetailPage() {
             >
               Leer ahora
             </Link>
+          ) : orderId ? (
+            <button type="button" disabled={capture.isPending} onClick={() => capture.mutate()}
+              className="focus-ring rounded-lg bg-brand-600 px-4 py-2 font-medium text-white disabled:opacity-60">
+              {capture.isPending ? "Confirmando…" : "Confirmar pago con PayPal"}
+            </button>
           ) : (
             <button
               type="button"
-              disabled={!wompiPublicKeyConfigured || checkoutMutation.isPending}
+              disabled={!configured || checkoutMutation.isPending}
               onClick={() => checkoutMutation.mutate()}
               title={
-                wompiPublicKeyConfigured
+                configured
                   ? undefined
                   : "El pago en línea todavía no está disponible; pregunta en colecturía."
               }
               className="focus-ring rounded-md bg-accent-500 px-4 py-2 text-sm font-medium text-brand-900 hover:bg-accent-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {checkoutMutation.isPending ? "Redirigiendo a Wompi…" : "Comprar con Wompi"}
+              {checkoutMutation.isPending ? "Redirigiendo…" : `Comprar con ${providerName}`}
             </button>
           )}
-          {!book.owned && !wompiPublicKeyConfigured && (
+          {!book.owned && !orderId && gateway.isSuccess && !configured && (
             <p className="text-xs text-slate-500">
               Pago en línea próximamente. Mientras tanto, pregunta en colecturía para comprarlo en
               efectivo.
             </p>
           )}
         </div>
+        {capture.isError && <ErrorState error={capture.error} />}
+        {gateway.isError && !orderId && <ErrorState error={gateway.error} />}
         {Boolean(checkoutError) && <ErrorState error={checkoutError} />}
       </div>
     </div>

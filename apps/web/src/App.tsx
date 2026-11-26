@@ -1,3 +1,4 @@
+import { PaymentGatewaysPage } from "./routes/PaymentGatewaysPage";
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
@@ -89,6 +90,7 @@ function App() {
                 <Route path="/admin/roles" element={<AdminRolesPage />} />
                 <Route path="/admin/billing" element={<BillingAdminPage />} />
                 <Route path="/admin/accounting" element={<AccountingPage />} />
+                <Route path="/admin/payment-gateways" element={<PaymentGatewaysPage />} />
                 <Route path="/admin/books" element={<BooksAdminPage />} />
               </Route>
               <Route path="/students/:studentId" element={<StudentDetailPage />} />

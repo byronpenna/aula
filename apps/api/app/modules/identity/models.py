@@ -14,6 +14,7 @@ class School(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "schools"
 
     name: Mapped[str] = mapped_column(nullable=False)
+    payment_provider: Mapped[str] = mapped_column(nullable=False, server_default="wompi")
     timezone: Mapped[str] = mapped_column(nullable=False, default="America/El_Salvador")
     currency: Mapped[str] = mapped_column(nullable=False, default="USD")
     status: Mapped[str] = mapped_column(nullable=False, default="active")
