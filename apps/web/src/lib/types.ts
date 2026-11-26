@@ -337,6 +337,14 @@ export interface StudentProfile {
   user_id: string | null;
 }
 
+// Respuesta de `POST /students/{id}/create-login`: crea la cuenta y devuelve el
+// perfil ya vinculado junto con la contraseña aleatoria generada por el
+// servidor (ver UserCreateResult), para copiarla una sola vez desde la UI.
+export interface StudentLoginCreateResult {
+  student: StudentProfile;
+  user: UserCreateResult;
+}
+
 export interface GuardianLink {
   id: string;
   guardian_id: string;

@@ -13,7 +13,9 @@ import type {
   GuardianProfile,
   Permissions,
   Section,
+  StudentLoginCreateResult,
   StudentProfile,
+  UserCreateResult,
   UserListItem,
 } from "../lib/types";
 import { Breadcrumbs } from "../components/Breadcrumbs";
@@ -22,11 +24,12 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CloseIcon, UploadIcon } from "../components/icons";
 import { StudentAvatar } from "../components/StudentAvatar";
 import { DatePicker } from "../components/DatePicker";
+import { CopyButton } from "../components/CopyButton";
 
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
 const th = "px-2 py-1.5 text-left text-xs font-medium text-brand-700";
 const td = "px-2 py-1.5 text-sm text-slate-700";
-const actionBtn = "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+const actionBtn = "admin-row-action focus-ring";
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -252,9 +255,10 @@ function StudentDetailPanel({
 
   const {
     register,
+    reset,
     handleSubmit,
     control,
-    formState: { isSubmitting },
+    formState: { isDirty },
   } = useForm<PersonalDataForm>({
     resolver: zodResolver(personalDataSchema),
     defaultValues: {
@@ -273,7 +277,10 @@ function StudentDetailPanel({
           birth_date: values.birth_date || null,
         })
       ).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["students"] }),
+    onSuccess: (_, saved) => {
+      reset(saved);
+      return queryClient.invalidateQueries({ queryKey: ["students"] });
+    },
   });
 
   return (
@@ -281,38 +288,42 @@ function StudentDetailPanel({
       <Card title="Datos personales">
         <form
           onSubmit={handleSubmit((values) => updateMutation.mutate(values))}
-          className="grid gap-3 sm:grid-cols-3"
+          aria-busy={updateMutation.isPending}
           noValidate
         >
-          <Field label="Nombres">
-            <input className={inputClass} {...register("first_name")} />
-          </Field>
-          <Field label="Apellidos">
-            <input className={inputClass} {...register("last_name")} />
-          </Field>
-          <Field label="Fecha de nacimiento">
-            <Controller
-              control={control}
-              name="birth_date"
-              render={({ field }) => (
-                <DatePicker
-                  value={field.value ?? ""}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  className={inputClass}
-                />
-              )}
-            />
-          </Field>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-            >
-              Guardar
-            </button>
-          </div>
+          <fieldset disabled={updateMutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-3">
+            <Field label="Nombres">
+              <input className={inputClass} {...register("first_name")} />
+            </Field>
+            <Field label="Apellidos">
+              <input className={inputClass} {...register("last_name")} />
+            </Field>
+            <Field label="Fecha de nacimiento">
+              <Controller
+                control={control}
+                name="birth_date"
+                render={({ field }) => (
+                  <DatePicker
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    className={inputClass}
+                  />
+                )}
+              />
+            </Field>
+            <div className="col-span-full flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={!isDirty || updateMutation.isPending}
+                className="focus-ring min-h-11 rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              >
+                {updateMutation.isPending ? "Guardando…" : "Guardar cambios"}
+              </button>
+              {isDirty && <button type="button" className={actionBtn} onClick={() => reset()}>Descartar cambios</button>}
+              {updateMutation.isSuccess && !isDirty && <span role="status" className="text-sm text-emerald-700">Cambios guardados.</span>}
+            </div>
+          </fieldset>
         </form>
         {updateMutation.isError && <ErrorState error={updateMutation.error} />}
       </Card>
@@ -394,6 +405,10 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
   const queryClient = useQueryClient();
   const [linkUserId, setLinkUserId] = useState("");
   const [handleInput, setHandleInput] = useState("");
+  const [createUsername, setCreateUsername] = useState("");
+  const [createEmail, setCreateEmail] = useState("");
+  const [createDisplayName, setCreateDisplayName] = useState("");
+  const [createdResult, setCreatedResult] = useState<UserCreateResult | null>(null);
 
   const users = useQuery<UserListItem[]>({
     queryKey: ["users"],
@@ -415,6 +430,27 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
     },
   });
 
+  // Alta directa: genera la contraseña aleatoria en el servidor (nunca la
+  // elige quien administra) y la muestra una sola vez para copiarla.
+  const createLoginMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post<StudentLoginCreateResult>(`/students/${student.id}/create-login`, {
+          username: createUsername.trim(),
+          email: createEmail.trim() || null,
+          display_name: createDisplayName.trim() || null,
+        })
+      ).data,
+    onSuccess: (data) => {
+      setCreatedResult(data.user);
+      setCreateUsername("");
+      setCreateEmail("");
+      setCreateDisplayName("");
+      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+
   const handleMutation = useMutation({
     mutationFn: async (handle: string) =>
       (
@@ -428,6 +464,45 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
 
   return (
     <Card title="Cuenta de acceso">
+      {createdResult && (
+        <div className="mb-3 space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium text-emerald-900">Cuenta creada</p>
+            <button
+              type="button"
+              onClick={() => setCreatedResult(null)}
+              className="text-xs text-emerald-700 hover:underline"
+            >
+              Cerrar
+            </button>
+          </div>
+          <p className="text-xs text-emerald-800">
+            Copia la contraseña ahora: una vez que cierres este aviso no se puede volver a
+            mostrar (tendrías que restablecerla desde Usuarios).
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-emerald-900">Usuario:</span>
+            <code className="rounded bg-white px-2 py-0.5 text-sm">{createdResult.username}</code>
+            {createdResult.username && (
+              <CopyButton value={createdResult.username} label="Copiar usuario" />
+            )}
+          </div>
+          {createdResult.temporary_password ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-emerald-900">Contraseña:</span>
+              <code className="rounded bg-white px-2 py-0.5 text-sm">
+                {createdResult.temporary_password}
+              </code>
+              <CopyButton value={createdResult.temporary_password} label="Copiar contraseña" />
+            </div>
+          ) : (
+            <p className="text-xs text-emerald-800">
+              La contraseña se envió por correo a la cuenta; no se muestra aquí.
+            </p>
+          )}
+        </div>
+      )}
+
       {linkedUser ? (
         <div className="space-y-3">
           <p className="text-sm text-slate-700">
@@ -462,13 +537,51 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
           {handleMutation.isError && <ErrorState error={handleMutation.error} />}
         </div>
       ) : (
-        <div className="space-y-2">
-          <p className="text-sm text-slate-500">
-            Este alumno todavía no tiene cuenta de acceso. Créala primero desde Administración &gt;
-            Usuarios (rol Alumno) y vincúlala aquí.
-          </p>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">Este alumno todavía no tiene cuenta de acceso.</p>
+
+          <div className="space-y-2 rounded-md bg-slate-50 p-3">
+            <p className="text-sm font-medium text-slate-700">Crear cuenta nueva</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Field label="Usuario">
+                <input
+                  className={inputClass}
+                  placeholder="nombre.apellido"
+                  value={createUsername}
+                  onChange={(e) => setCreateUsername(e.target.value)}
+                />
+              </Field>
+              <Field label="Nombre (opcional si ya tiene nombre propio)">
+                <input
+                  className={inputClass}
+                  placeholder={student.display_name ?? "Nombre completo"}
+                  value={createDisplayName}
+                  onChange={(e) => setCreateDisplayName(e.target.value)}
+                />
+              </Field>
+              <Field label="Correo (opcional)">
+                <input
+                  type="email"
+                  className={inputClass}
+                  value={createEmail}
+                  onChange={(e) => setCreateEmail(e.target.value)}
+                />
+              </Field>
+            </div>
+            <button
+              type="button"
+              disabled={!createUsername.trim() || createLoginMutation.isPending}
+              onClick={() => createLoginMutation.mutate()}
+              className={actionBtn + " disabled:opacity-60"}
+            >
+              Crear cuenta y generar contraseña
+            </button>
+            {createLoginMutation.isError && <ErrorState error={createLoginMutation.error} />}
+          </div>
+
+          <p className="text-sm font-medium text-slate-700">O vincular cuenta existente</p>
           <div className="flex items-end gap-2">
-            <Field label="Vincular cuenta existente">
+            <Field label="Cuenta de alumno sin perfil vinculado">
               <select
                 className={inputClass}
                 value={linkUserId}
@@ -677,10 +790,10 @@ function StudentHistoryCard({ student }: { student: StudentProfile }) {
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-brand-100">
-                <th className={th}>Año</th>
-                <th className={th}>Sección</th>
-                <th className={th}>Inicio</th>
-                <th className={th}>Estado</th>
+                <th scope="col" className={th}>Año</th>
+                <th scope="col" className={th}>Sección</th>
+                <th scope="col" className={th}>Inicio</th>
+                <th scope="col" className={th}>Estado</th>
               </tr>
             </thead>
             <tbody>

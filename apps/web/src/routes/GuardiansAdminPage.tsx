@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../compone
 import { StudentAvatar } from "../components/StudentAvatar";
 
 const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
-const actionBtn = "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+const actionBtn = "admin-row-action focus-ring";
 const UNASSIGNED_GROUP = "__sin_alumnos__";
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -267,8 +267,9 @@ function GuardianDetailPanel({
 
   const {
     register,
+    reset,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isDirty },
   } = useForm<PersonalDataForm>({
     resolver: zodResolver(personalDataSchema),
     defaultValues: {
@@ -297,7 +298,10 @@ function GuardianDetailPanel({
           notes: values.notes || null,
         })
       ).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["guardians"] }),
+    onSuccess: (_, saved) => {
+      reset(saved);
+      return queryClient.invalidateQueries({ queryKey: ["guardians"] });
+    },
   });
 
   return (
@@ -305,46 +309,50 @@ function GuardianDetailPanel({
       <Card title="Datos personales">
         <form
           onSubmit={handleSubmit((values) => updateMutation.mutate(values))}
-          className="grid gap-3 sm:grid-cols-3"
+          aria-busy={updateMutation.isPending}
           noValidate
         >
-          <Field label="Nombre completo" error={errors.full_name?.message}>
-            <input className={inputClass} {...register("full_name")} />
-          </Field>
-          <Field label="Email">
-            <input className={inputClass} {...register("email")} />
-          </Field>
-          <Field label="Teléfono">
-            <input className={inputClass} {...register("phone")} />
-          </Field>
-          <Field label="Profesión">
-            <input className={inputClass} {...register("profession")} />
-          </Field>
-          <Field label="Lugar de trabajo">
-            <input className={inputClass} {...register("workplace")} />
-          </Field>
-          <Field label="Documento de identidad">
-            <input className={inputClass} {...register("national_id")} />
-          </Field>
-          <div className="sm:col-span-3">
-            <Field label="Dirección">
-              <input className={inputClass} {...register("address")} />
+          <fieldset disabled={updateMutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-3">
+            <Field label="Nombre completo" error={errors.full_name?.message}>
+              <input className={inputClass} {...register("full_name")} />
             </Field>
-          </div>
-          <div className="sm:col-span-3">
-            <Field label="Notas">
-              <textarea className={inputClass} rows={3} {...register("notes")} />
+            <Field label="Email">
+              <input className={inputClass} {...register("email")} />
             </Field>
-          </div>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-            >
-              Guardar
-            </button>
-          </div>
+            <Field label="Teléfono">
+              <input className={inputClass} {...register("phone")} />
+            </Field>
+            <Field label="Profesión">
+              <input className={inputClass} {...register("profession")} />
+            </Field>
+            <Field label="Lugar de trabajo">
+              <input className={inputClass} {...register("workplace")} />
+            </Field>
+            <Field label="Documento de identidad">
+              <input className={inputClass} {...register("national_id")} />
+            </Field>
+            <div className="sm:col-span-3">
+              <Field label="Dirección">
+                <input className={inputClass} {...register("address")} />
+              </Field>
+            </div>
+            <div className="sm:col-span-3">
+              <Field label="Notas">
+                <textarea className={inputClass} rows={3} {...register("notes")} />
+              </Field>
+            </div>
+            <div className="col-span-full flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={!isDirty || updateMutation.isPending}
+                className="focus-ring min-h-11 rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              >
+                {updateMutation.isPending ? "Guardando…" : "Guardar cambios"}
+              </button>
+              {isDirty && <button type="button" className={actionBtn} onClick={() => reset()}>Descartar cambios</button>}
+              {updateMutation.isSuccess && !isDirty && <span role="status" className="text-sm text-emerald-700">Cambios guardados.</span>}
+            </div>
+          </fieldset>
         </form>
         {updateMutation.isError && <ErrorState error={updateMutation.error} />}
       </Card>

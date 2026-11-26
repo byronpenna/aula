@@ -33,20 +33,25 @@ export function useCourseYears(
   return { yearOptions, yearId, setSelectedYear, groupByYear, setGroupByYear, groups, count: visible.length };
 }
 
-export function CourseYearControls({ state }: { state: ReturnType<typeof useCourseYears> }) {
+export function CourseYearControls({ state, showYearFilter = true }: {
+  state: ReturnType<typeof useCourseYears>;
+  showYearFilter?: boolean;
+}) {
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <label className="w-full sm:w-56">
-        <span className="mb-1 block text-xs font-medium text-slate-600">Filtrar por año académico</span>
-        <select
-          className="focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
-          value={state.yearId}
-          onChange={(event) => state.setSelectedYear(event.target.value)}
-        >
-          <option value="">Todos los años</option>
-          {state.yearOptions.map((year) => <option key={year.id} value={year.id}>{year.label}</option>)}
-        </select>
-      </label>
+      {showYearFilter && (
+        <label className="w-full sm:w-56">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Filtrar por año académico</span>
+          <select
+            className="focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+            value={state.yearId}
+            onChange={(event) => state.setSelectedYear(event.target.value)}
+          >
+            <option value="">Todos los años</option>
+            {state.yearOptions.map((year) => <option key={year.id} value={year.id}>{year.label}</option>)}
+          </select>
+        </label>
+      )}
       <label className="flex items-center gap-1.5 py-2 text-xs font-medium text-slate-700">
         <input
           type="checkbox"
