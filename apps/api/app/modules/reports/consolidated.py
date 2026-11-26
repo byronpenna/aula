@@ -25,6 +25,7 @@ from app.modules.academics.models import (
     Subject,
     SubjectGradeLevel,
 )
+from app.modules.attendance.models import AttendanceRecord, AttendanceSession
 from app.modules.billing.models import StudentInstallment, StudentPaymentPlan
 from app.modules.books.models import Book
 from app.modules.evaluations.models import Evaluation, EvaluationGrade
@@ -73,6 +74,10 @@ class ReportTotals(BaseModel):
     outstanding_amount: Decimal = Decimal("0.00")
     overdue_amount: Decimal = Decimal("0.00")
     overdue_student_months: int = 0
+    attendance_present: int = 0
+    attendance_absent: int = 0
+    attendance_late: int = 0
+    attendance_justified: int = 0
 
 
 class ConsolidatedReport(BaseModel):
@@ -80,7 +85,7 @@ class ConsolidatedReport(BaseModel):
     groups: list[ReportTotals]
 
 
-def _report_member(
+def require_report_membership(
     current: CurrentMembership = Depends(get_current_membership),
 ) -> CurrentMembership:
     if (
@@ -92,7 +97,7 @@ def _report_member(
     raise ForbiddenError("No tienes acceso a la reportería consolidada.")
 
 
-def _cohort(current: CurrentMembership):
+def report_cohort(current: CurrentMembership):
     school_id = current.school_id
     course_link = and_(
         CourseEnrollment.enrollment_id == Enrollment.id,
@@ -119,6 +124,7 @@ def _cohort(current: CurrentMembership):
             GradeLevel.id.label("grade_id"),
             GradeLevel.name.label("grade_label"),
             Course.id.label("course_id"),
+            Course.status.label("course_status"),
             course_label.label("course_label"),
         )
         .select_from(Enrollment)
@@ -154,9 +160,9 @@ def _cohort(current: CurrentMembership):
 @router.get("/consolidated/filters", response_model=ReportFilters)
 def consolidated_filters(
     db: Session = Depends(get_db),
-    current: CurrentMembership = Depends(_report_member),
+    current: CurrentMembership = Depends(require_report_membership),
 ) -> ReportFilters:
-    cohort = _cohort(current).subquery()
+    cohort = report_cohort(current).subquery()
 
     def options(key: str) -> list[FilterOption]:
         id_column, label_column = cohort.c[f"{key}_id"], cohort.c[f"{key}_label"]
@@ -230,54 +236,65 @@ def _activity_totals(db, members, school_id, start, end, totals):
             totals[key].books.append(BookTotal(id=book_id, title=title, seconds=seconds))
 
 
-def _grade_totals(db, academic, school_id, totals):
-    academic = (
-        select(academic.c.key, academic.c.student_id, academic.c.course_id).distinct().subquery()
-    )
-    criteria = (
+def criterion_averages(db_scope, school_id, date_filters=()):
+    return (
         select(
-            academic.c.key,
-            func.count(),
-            func.avg(CriterionGrade.score / RubricCriterion.max_points),
+            db_scope.c.key,
+            func.count().label("count"),
+            func.round(func.avg(CriterionGrade.score / RubricCriterion.max_points) * 100, 2).label(
+                "percent"
+            ),
         )
         .join(
             CriterionGrade,
             and_(
-                CriterionGrade.student_id == academic.c.student_id,
-                CriterionGrade.course_id == academic.c.course_id,
+                CriterionGrade.student_id == db_scope.c.student_id,
+                CriterionGrade.course_id == db_scope.c.course_id,
                 CriterionGrade.school_id == school_id,
                 CriterionGrade.status == "published",
             ),
         )
         .join(RubricCriterion, RubricCriterion.id == CriterionGrade.rubric_criterion_id)
-        .where(RubricCriterion.status == "active", RubricCriterion.max_points > 0)
-        .group_by(academic.c.key)
+        .where(RubricCriterion.status == "active", RubricCriterion.max_points > 0, *date_filters)
+        .group_by(db_scope.c.key)
     )
-    for key, count, ratio in db.execute(criteria):
-        totals[key].criterion_count = count
-        totals[key].criterion_percent = round(ratio * 100, 2)
 
-    evaluations = (
-        select(academic.c.key, func.count(), func.avg(EvaluationGrade.score))
+
+def evaluation_averages(db_scope, school_id, date_filters=()):
+    return (
+        select(
+            db_scope.c.key,
+            func.count().label("count"),
+            func.round(func.avg(EvaluationGrade.score) * 10, 2).label("percent"),
+        )
         .join(
             EvaluationGrade,
             and_(
-                EvaluationGrade.student_id == academic.c.student_id,
-                EvaluationGrade.course_id == academic.c.course_id,
+                EvaluationGrade.student_id == db_scope.c.student_id,
+                EvaluationGrade.course_id == db_scope.c.course_id,
                 EvaluationGrade.school_id == school_id,
                 EvaluationGrade.status == "published",
             ),
         )
         .join(Evaluation, Evaluation.id == EvaluationGrade.evaluation_id)
-        .where(Evaluation.status == "published")
-        .group_by(academic.c.key)
+        .where(Evaluation.status == "published", *date_filters)
+        .group_by(db_scope.c.key)
     )
-    for key, count, score in db.execute(evaluations):
+
+
+def _grade_totals(db, academic, school_id, totals):
+    academic = (
+        select(academic.c.key, academic.c.student_id, academic.c.course_id).distinct().subquery()
+    )
+    for key, count, percent in db.execute(criterion_averages(academic, school_id)):
+        totals[key].criterion_count = count
+        totals[key].criterion_percent = percent
+    for key, count, percent in db.execute(evaluation_averages(academic, school_id)):
         totals[key].evaluation_count = count
-        totals[key].evaluation_percent = round(score * 10, 2)
+        totals[key].evaluation_percent = percent
 
 
-def _delivery_totals(db, academic, school_id, start, end, totals):
+def delivery_statuses(academic, school_id, start, end):
     due_date = cast(func.timezone("UTC", Assignment.due_at), Date)
     status = case(
         (Submission.submitted_at <= Assignment.due_at, "on_time"),
@@ -285,7 +302,7 @@ def _delivery_totals(db, academic, school_id, start, end, totals):
         (Assignment.due_at < datetime.now(UTC), "overdue"),
         else_="pending",
     ).label("status")
-    deliveries = (
+    return (
         select(academic.c.key, Assignment.id, academic.c.student_id, status)
         .join(
             Assignment,
@@ -309,12 +326,66 @@ def _delivery_totals(db, academic, school_id, start, end, totals):
         .distinct()
         .subquery()
     )
+
+
+def _delivery_totals(db, academic, school_id, start, end, totals):
+    deliveries = delivery_statuses(academic, school_id, start, end)
     for key, state, count in db.execute(
         select(deliveries.c.key, deliveries.c.status, func.count()).group_by(
             deliveries.c.key, deliveries.c.status
         )
     ):
         setattr(totals[key], state, count)
+
+
+def attendance_statuses(academic, school_id, start, end):
+    return (
+        select(academic.c.key, AttendanceRecord.id, AttendanceRecord.status)
+        .join(
+            AttendanceSession,
+            and_(
+                AttendanceSession.course_id == academic.c.course_id,
+                AttendanceSession.school_id == school_id,
+                AttendanceSession.session_date >= start,
+                AttendanceSession.session_date <= end,
+                AttendanceSession.session_date >= academic.c.enrolled_from,
+                or_(
+                    academic.c.enrolled_until.is_(None),
+                    AttendanceSession.session_date <= academic.c.enrolled_until,
+                ),
+            ),
+        )
+        .join(
+            AttendanceRecord,
+            and_(
+                AttendanceRecord.session_id == AttendanceSession.id,
+                AttendanceRecord.student_id == academic.c.student_id,
+                AttendanceRecord.school_id == school_id,
+            ),
+        )
+        .distinct()
+        .subquery()
+    )
+
+
+_ATTENDANCE_FIELD_BY_STATUS = {
+    "present": "attendance_present",
+    "absent": "attendance_absent",
+    "late": "attendance_late",
+    "justified": "attendance_justified",
+}
+
+
+def _attendance_totals(db, academic, school_id, start, end, totals):
+    records = attendance_statuses(academic, school_id, start, end)
+    for key, status, count in db.execute(
+        select(records.c.key, records.c.status, func.count()).group_by(
+            records.c.key, records.c.status
+        )
+    ):
+        field = _ATTENDANCE_FIELD_BY_STATUS.get(status)
+        if field:
+            setattr(totals[key], field, count)
 
 
 def _payment_totals(db, members, school_id, totals):
@@ -375,12 +446,12 @@ def consolidated_report(
     grade_id: uuid.UUID | None = None,
     course_id: uuid.UUID | None = None,
     db: Session = Depends(get_db),
-    current: CurrentMembership = Depends(_report_member),
+    current: CurrentMembership = Depends(require_report_membership),
 ) -> ConsolidatedReport:
     if not timedelta() <= through_date - from_date < timedelta(days=366):
         raise UnprocessableError("El rango debe abarcar entre 1 y 366 días.")
 
-    candidates = _cohort(current).subquery()
+    candidates = report_cohort(current).subquery()
     selection = select(candidates)
     for name, value in (("year_id", year_id), ("grade_id", grade_id), ("course_id", course_id)):
         if value is not None:
@@ -412,6 +483,7 @@ def consolidated_report(
         _activity_totals(db, members, school_id, from_date, through_date, totals)
         _grade_totals(db, academic, school_id, totals)
         _delivery_totals(db, academic, school_id, from_date, through_date, totals)
+        _attendance_totals(db, academic, school_id, from_date, through_date, totals)
         _payment_totals(db, members, school_id, totals)
 
     return ConsolidatedReport(total=totals.pop(TOTAL), groups=list(totals.values()))
