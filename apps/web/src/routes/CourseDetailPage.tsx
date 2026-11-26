@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState, type ChangeEvent } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiClient } from "../lib/apiClient";
@@ -20,6 +20,7 @@ import type {
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumbs } from "../components/Breadcrumbs";
+import { CourseSettingsPanel } from "../components/CourseSettingsPanel";
 import { downloadFile } from "../lib/download";
 import {
   extractTimeFromIso,
@@ -56,6 +57,7 @@ import { MessageThread } from "../components/MessageThread";
 import { CoursePostsSection } from "../components/CoursePostsSection";
 import { CourseGradesSection } from "../components/CourseGradesSection";
 import { EvaluationsSection } from "../components/EvaluationsSection";
+import { AttendanceSection } from "../components/AttendanceSection";
 import { useAuth } from "../context/AuthContext";
 
 // pdf.js pesa bastante (visor + worker); se carga bajo demanda recién al abrir
@@ -71,7 +73,8 @@ type TabKey =
   | "posts"
   | "mensajes"
   | "evaluaciones"
-  | "notas";
+  | "notas"
+  | "asistencia";
 const TABS: { key: TabKey; label: string }[] = [
   { key: "tareas", label: "Tareas" },
   { key: "recursos", label: "Recursos" },
@@ -81,6 +84,14 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "evaluaciones", label: "Evaluaciones" },
   { key: "notas", label: "Notas" },
 ];
+// La pestaña de asistencia requiere `attendance:manage` (sección "Asistencia por
+// clase", docs/MEJORAS_PENDIENTES.md): solo tiene sentido para quien administra el
+// curso, nunca para alumno/tutor — su historial se consulta en la ficha del
+// alumno (StudentReportsSection), no acá.
+const STAFF_TABS: { key: TabKey; label: string }[] = [
+  ...TABS,
+  { key: "asistencia", label: "Asistencia" },
+];
 
 // max_score se mantiene como string en el formulario (los inputs HTML son texto) y
 // se convierte a número solo al enviar; evita el desajuste de tipos input/output de
@@ -88,7 +99,7 @@ const TABS: { key: TabKey; label: string }[] = [
 const assignmentSchema = z.object({
   title: z.string().min(1, "El título es obligatorio."),
   instructions: z.string().optional(),
-  due_at: z.string().min(1, "La fecha límite es obligatoria."),
+  due_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Selecciona fecha y hora límite."),
   max_score: z
     .string()
     .min(1, "El puntaje máximo es obligatorio.")
@@ -112,6 +123,16 @@ export function CourseDetailPage() {
     currentRoles.includes(r),
   );
 
+  // Las "opciones del curso" (fechas, modalidad, horario, docente) son una
+  // acción de quien administra la academia (sección 6: mismo permiso que ya
+  // protege PATCH /courses/{id} en el backend), no de cualquier docente con
+  // `isStaff` — por eso se fija aparte en vez de reutilizar ese flag.
+  const { data: permissions } = useQuery<Permissions>({
+    queryKey: ["me", "permissions"],
+    queryFn: async () => (await apiClient.get("/me/permissions")).data,
+  });
+  const canManageCourse = permissions?.permissions.includes("academics:manage") ?? false;
+
   const { data, isLoading, error } = useQuery<Assignment[]>({
     queryKey: ["courses", courseId, "assignments"],
     queryFn: async () => (await apiClient.get(`/courses/${courseId}/assignments`)).data,
@@ -120,6 +141,7 @@ export function CourseDetailPage() {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
@@ -152,10 +174,11 @@ export function CourseDetailPage() {
   return (
     <div className="space-y-4">
       {courseId && <CourseNameHeader courseId={courseId} isStaff={isStaff} />}
-      {isStaff && courseId && <CourseStudentsSection courseId={courseId} />}
+      {courseId && canManageCourse && <CourseSettingsPanel key={courseId} courseId={courseId} />}
+      {isStaff && courseId && <CourseStudentsSection key={courseId} courseId={courseId} />}
 
       <div className="flex flex-wrap gap-1 border-b border-brand-100" role="tablist">
-        {TABS.map((t) => (
+        {(isStaff ? STAFF_TABS : TABS).map((t) => (
           <button
             key={t.key}
             type="button"
@@ -174,7 +197,7 @@ export function CourseDetailPage() {
       </div>
 
       {tab === "recursos" && courseId && (
-        <CourseResourcesSection courseId={courseId} isStaff={isStaff} />
+        <CourseResourcesSection key={courseId} courseId={courseId} isStaff={isStaff} />
       )}
 
       {tab === "calendario" && courseId && (
@@ -201,6 +224,10 @@ export function CourseDetailPage() {
       )}
 
       {tab === "notas" && courseId && <CourseGradesSection courseId={courseId} />}
+
+      {tab === "asistencia" && courseId && isStaff && (
+        <AttendanceSection key={courseId} courseId={courseId} />
+      )}
 
       {tab === "tareas" && (
         <>
@@ -240,11 +267,37 @@ export function CourseDetailPage() {
                   <label className="mb-1 block text-sm font-medium text-slate-600" htmlFor="due_at">
                     Fecha límite
                   </label>
-                  <input
-                    id="due_at"
-                    type="datetime-local"
-                    className="focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                    {...register("due_at")}
+                  <Controller
+                    name="due_at"
+                    control={control}
+                    render={({ field }) => {
+                      const [date = "", time = ""] = (field.value ?? "").split("T");
+                      const dateTimeClass = "focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm";
+                      return (
+                        <div className="flex flex-wrap gap-2">
+                          <div className="min-w-36 flex-1">
+                            <DatePicker
+                              id="due_at"
+                              value={date}
+                              onChange={(nextDate) => field.onChange(`${nextDate}T${time}`)}
+                              onBlur={field.onBlur}
+                              className={dateTimeClass}
+                              aria-required
+                              aria-invalid={Boolean(errors.due_at)}
+                            />
+                          </div>
+                          <input
+                            type="time"
+                            aria-label="Hora límite"
+                            aria-required="true"
+                            value={time}
+                            onChange={(event) => field.onChange(`${date}T${event.target.value}`)}
+                            onBlur={field.onBlur}
+                            className={`${dateTimeClass} sm:w-auto`}
+                          />
+                        </div>
+                      );
+                    }}
                   />
                   {errors.due_at && <p className="text-sm text-red-600">{errors.due_at.message}</p>}
                 </div>
@@ -452,10 +505,15 @@ function CourseNameHeader({ courseId, isStaff }: { courseId: string; isStaff: bo
 // exige enrollment:manage — a diferencia del formulario completo de
 // Administración > Academia > Inscripciones, que sigue siendo el único lugar
 // para elegir sección/año desde cero.
+function normalizeSearchText(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
+}
+
 function CourseStudentsSection({ courseId }: { courseId: string }) {
   const queryClient = useQueryClient();
   const [isEnrolling, setIsEnrolling] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
 
   const { data, isLoading, error } = useQuery<CourseStudent[]>({
     queryKey: ["courses", courseId, "students"],
@@ -487,6 +545,12 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
       setSelectedStudentId("");
       setIsEnrolling(false);
     },
+  });
+
+  const terms = normalizeSearchText(studentSearch).trim().split(/\s+/).filter(Boolean);
+  const visibleStudents = (data ?? []).filter((student) => {
+    const label = normalizeSearchText(`${student.display_name ?? ""} ${student.student_number}`);
+    return terms.every((term) => label.includes(term));
   });
 
   const candidateLabel = (student: CourseStudent) =>
@@ -557,9 +621,22 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
           description="Todavía no hay alumnos inscritos en este curso."
         />
       )}
-      {data && data.length > 0 && (
+      {!!data?.length && (
+        <input
+          type="search"
+          aria-label="Buscar estudiantes por nombre o matrícula"
+          placeholder="Buscar por nombre o matrícula…"
+          value={studentSearch}
+          onChange={(event) => setStudentSearch(event.target.value)}
+          className="focus-ring mb-3 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm sm:max-w-xs"
+        />
+      )}
+      {!!data?.length && visibleStudents.length === 0 && (
+        <p role="status" className="text-sm text-slate-600">No se encontraron estudiantes.</p>
+      )}
+      {visibleStudents.length > 0 && (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {data.map((student) => {
+          {visibleStudents.map((student) => {
             const name = student.display_name ?? "Sin nombre registrado";
             return (
               <li key={student.id}>
@@ -658,32 +735,34 @@ function CourseResourcesSection({ courseId, isStaff }: { courseId: string; isSta
     data.unsectioned_files.length === 0 &&
     data.unsectioned_links.length === 0;
 
-  // Filtro de nombre/tipo (sección nueva): puramente de presentación, filtra lo
-  // ya cargado en memoria — no agrega un endpoint ni cambia qué recursos existen.
-  // "link" no es un content-type real (ver lib/resourceTypes.ts), así que los
-  // enlaces se filtran aparte con su propio chequeo de tipo (cualquier enlace,
-  // sea video o página, cuenta como "Enlace").
-  const hasFilter = filterName.trim() !== "" || filterType !== "";
-  const normalizedName = filterName.trim().toLowerCase();
-  function matchesFilter(file: FileAttachment): boolean {
-    const nameMatches = !normalizedName || file.filename.toLowerCase().includes(normalizedName);
-    const typeMatches = !filterType || getResourceType(file.content_type).key === filterType;
-    return nameMatches && typeMatches;
+  const terms = normalizeSearchText(filterName).trim().split(/\s+/).filter(Boolean);
+  const hasFilter = terms.length > 0 || filterType !== "";
+
+  function matchesText(...fields: string[]): boolean {
+    const searchable = normalizeSearchText(fields.join(" "));
+    return terms.every((term) => searchable.includes(term));
   }
-  function matchesLinkFilter(link: ResourceLink): boolean {
-    const nameMatches = !normalizedName || link.title.toLowerCase().includes(normalizedName);
-    const typeMatches = !filterType || filterType === "link";
-    return nameMatches && typeMatches;
+  function matchesFile(file: FileAttachment, sectionName = ""): boolean {
+    return (
+      (!filterType || getResourceType(file.content_type).key === filterType) &&
+      matchesText(file.filename, sectionName)
+    );
+  }
+  function matchesLink(link: ResourceLink, sectionName = ""): boolean {
+    return (
+      (!filterType || filterType === "link") &&
+      matchesText(link.title, link.url, sectionName)
+    );
   }
   const visibleSections = data.sections
     .map((section) => ({
       ...section,
-      files: section.files.filter(matchesFilter),
-      links: section.links.filter(matchesLinkFilter),
+      files: section.files.filter((file) => matchesFile(file, section.name)),
+      links: section.links.filter((link) => matchesLink(link, section.name)),
     }))
     .filter((section) => !hasFilter || section.files.length > 0 || section.links.length > 0);
-  const visibleUnsectionedFiles = data.unsectioned_files.filter(matchesFilter);
-  const visibleUnsectionedLinks = data.unsectioned_links.filter(matchesLinkFilter);
+  const visibleUnsectionedFiles = data.unsectioned_files.filter((file) => matchesFile(file));
+  const visibleUnsectionedLinks = data.unsectioned_links.filter((link) => matchesLink(link));
   const noFilterMatches =
     hasFilter &&
     !hasNothing &&
@@ -752,10 +831,11 @@ function CourseResourcesSection({ courseId, isStaff }: { courseId: string; isSta
       {!hasNothing && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <input
+            type="search"
             value={filterName}
             onChange={(e) => setFilterName(e.target.value)}
-            placeholder="Buscar por nombre…"
-            aria-label="Buscar recursos por nombre"
+            placeholder="Buscar archivos, enlaces o secciones…"
+            aria-label="Buscar recursos"
             className="focus-ring min-w-[12rem] flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
           />
           <select
@@ -778,7 +858,7 @@ function CourseResourcesSection({ courseId, isStaff }: { courseId: string; isSta
       {noFilterMatches && (
         <EmptyState
           title="Sin resultados"
-          description="Ningún recurso coincide con ese nombre o tipo. Prueba con otro filtro."
+          description="Ningún recurso coincide con la búsqueda y el tipo seleccionados."
         />
       )}
 

@@ -1,6 +1,7 @@
+import { DatePicker } from "./DatePicker";
 import { type FormEvent, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiClient } from "../lib/apiClient";
@@ -96,6 +97,7 @@ export function EvaluationsSection({
   const [showForm, setShowForm] = useState(false);
   const {
     register,
+    control,
     handleSubmit,
     watch,
     reset,
@@ -168,10 +170,17 @@ export function EvaluationsSection({
               {errors.title && <p className="text-xs text-red-600">{errors.title.message}</p>}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
+              <label htmlFor="evaluation-date" className="mb-1 block text-xs font-medium text-slate-600">
                 Fecha (opcional)
               </label>
-              <input type="date" className={inputClass} {...register("event_date")} />
+              <Controller
+                control={control}
+                name="event_date"
+                render={({ field }) => (
+                  <DatePicker id="evaluation-date" value={field.value ?? ""} onChange={field.onChange}
+                    onBlur={field.onBlur} className={inputClass} />
+                )}
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-600">
