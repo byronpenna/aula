@@ -17,6 +17,7 @@ from app.modules.grading.router import router as grading_router
 from app.modules.identity.router import router as identity_router
 from app.modules.learning.router import router as learning_router
 from app.modules.messaging.router import router as messaging_router
+from app.modules.notifications.router import router as notifications_router
 from app.modules.public_site.router import public_router as public_site_public_router
 from app.modules.public_site.router import router as public_site_router
 from app.modules.reports.consolidated import router as consolidated_reports_router
@@ -50,6 +51,7 @@ app.include_router(grading_router, prefix=api_v1)
 app.include_router(evaluations_router, prefix=api_v1)
 app.include_router(learning_router, prefix=api_v1)
 app.include_router(messaging_router, prefix=api_v1)
+app.include_router(notifications_router, prefix=api_v1)
 app.include_router(files_router, prefix=api_v1)
 app.include_router(billing_router, prefix=api_v1)
 app.include_router(books_router, prefix=api_v1)
