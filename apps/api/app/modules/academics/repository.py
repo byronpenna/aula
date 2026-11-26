@@ -26,10 +26,14 @@ def list_academic_years(db: Session, school_id: uuid.UUID) -> list[AcademicYear]
     return list(db.execute(stmt).scalars().all())
 
 
-def get_academic_year(db: Session, school_id: uuid.UUID, year_id: uuid.UUID) -> AcademicYear | None:
+def get_academic_year(
+    db: Session, school_id: uuid.UUID, year_id: uuid.UUID, *, lock: bool = False
+) -> AcademicYear | None:
     stmt = select(AcademicYear).where(
         AcademicYear.id == year_id, AcademicYear.school_id == school_id
     )
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return db.execute(stmt).scalar_one_or_none()
 
 
@@ -71,11 +75,12 @@ def find_grading_period_by_normalized_name(
     stmt = select(GradingPeriod).where(
         GradingPeriod.school_id == school_id,
         GradingPeriod.academic_year_id == academic_year_id,
-        func.lower(func.trim(GradingPeriod.name)) == normalized_name,
+        func.lower(func.trim(func.regexp_replace(GradingPeriod.name, r"\s+", " ", "g")))
+        == normalized_name,
     )
     if exclude_id is not None:
         stmt = stmt.where(GradingPeriod.id != exclude_id)
-    return db.execute(stmt).scalar_one_or_none()
+    return db.scalar(stmt.limit(1))
 
 
 def list_grade_levels(db: Session, school_id: uuid.UUID) -> list[GradeLevel]:
@@ -406,6 +411,7 @@ def find_enrollment(
     stmt = select(Enrollment).where(
         Enrollment.school_id == school_id,
         Enrollment.student_id == student_id,
+        Enrollment.status == "active",
         Enrollment.section_id == section_id,
         Enrollment.academic_year_id == academic_year_id,
     )

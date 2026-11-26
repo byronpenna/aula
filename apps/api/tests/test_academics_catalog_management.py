@@ -205,3 +205,37 @@ def test_section_update_archive_and_duplicate_name(db_session, client, unique_su
     )
     assert activate_resp.status_code == 200
     assert activate_resp.json()["status"] == "active"
+
+
+def test_period_creation_validates_year_dates_and_duplicate_names(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Colegio {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    headers = _admin_headers(db_session, school, unique_suffix)
+    url = "/api/v1/grading-periods"
+    payload = {
+        "academic_year_id": str(structure["year"].id),
+        "name": "Segundo período",
+        "starts_on": "2026-04-01",
+        "ends_on": "2026-06-01",
+    }
+    for invalid in (
+        {"name": "   "},
+        {"ends_on": "2026-04-01"},
+        {"starts_on": "2025-12-31"},
+        {"ends_on": "2026-12-01"},
+    ):
+        assert client.post(url, headers=headers, json={**payload, **invalid}).status_code == 422
+    created = client.post(url, headers=headers, json={**payload, "name": "  Segundo   período  "})
+    assert created.status_code == 200, created.text
+    assert created.json()["name"] == "Segundo período"
+    duplicate = client.post(url, headers=headers, json={**payload, "name": "SEGUNDO   período"})
+    assert duplicate.status_code == 409, duplicate.text
+    assert (
+        client.patch(
+            f"{url}/{created.json()['id']}", headers=headers, json={"ends_on": "2027-01-01"}
+        ).status_code
+        == 422
+    )

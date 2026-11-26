@@ -85,6 +85,102 @@ def test_update_student_rejects_linking_already_linked_user(db_session, client, 
     assert relink.status_code == 409
 
 
+def test_create_login_for_student_generates_random_password(db_session, client, unique_suffix):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    admin = _admin(db_session, school, unique_suffix)
+    headers = f.auth_headers(admin, school_id=school.id)
+
+    created = client.post(
+        "/api/v1/students",
+        headers=headers,
+        json={"student_number": f"N-{unique_suffix}", "first_name": "Ivonne", "last_name": "Pérez"},
+    )
+    student_id = created.json()["id"]
+
+    resp = client.post(
+        f"/api/v1/students/{student_id}/create-login",
+        headers=headers,
+        json={"username": f"ivonne.{unique_suffix}"},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["student"]["user_id"] is not None
+    assert body["student"]["display_name"] == "Ivonne Pérez"
+    assert body["user"]["role_codes"] == ["student"]
+    assert body["user"]["username"] == f"ivonne.{unique_suffix}"
+    # Contraseña aleatoria generada por el servidor, nunca elegida por quien administra.
+    password = body["user"]["temporary_password"]
+    assert password is not None
+    assert len(password) == 14
+    assert any(c.isupper() for c in password) and any(c.islower() for c in password)
+    assert any(c.isdigit() for c in password)
+
+    # No se puede crear una segunda cuenta para el mismo alumno.
+    again = client.post(
+        f"/api/v1/students/{student_id}/create-login",
+        headers=headers,
+        json={"username": f"ivonne2.{unique_suffix}"},
+    )
+    assert again.status_code == 409
+
+
+def test_create_login_for_student_requires_display_name_without_profile_name(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    admin = _admin(db_session, school, unique_suffix)
+    headers = f.auth_headers(admin, school_id=school.id)
+
+    created = client.post(
+        "/api/v1/students", headers=headers, json={"student_number": f"N-{unique_suffix}"}
+    )
+    student_id = created.json()["id"]
+
+    missing_name = client.post(
+        f"/api/v1/students/{student_id}/create-login",
+        headers=headers,
+        json={"username": f"alumno.{unique_suffix}"},
+    )
+    assert missing_name.status_code == 422
+
+    with_name = client.post(
+        f"/api/v1/students/{student_id}/create-login",
+        headers=headers,
+        json={"username": f"alumno.{unique_suffix}", "display_name": "Alumno Sin Nombre"},
+    )
+    assert with_name.status_code == 200, with_name.text
+    assert with_name.json()["user"]["display_name"] == "Alumno Sin Nombre"
+
+
+def test_create_login_for_student_requires_users_manage_permission(
+    db_session, client, unique_suffix
+):
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    coordinator = f.create_user(
+        db_session, display_name="Coordinador", cognito_sub=f"c-{unique_suffix}"
+    )
+    f.add_membership(db_session, school=school, user=coordinator, role_codes=["coordinator"])
+    db_session.commit()
+    headers = f.auth_headers(coordinator, school_id=school.id)
+
+    created = client.post(
+        "/api/v1/students",
+        headers=headers,
+        json={"student_number": f"N-{unique_suffix}", "first_name": "Alumno"},
+    )
+    student_id = created.json()["id"]
+
+    rejected = client.post(
+        f"/api/v1/students/{student_id}/create-login",
+        headers=headers,
+        json={"username": f"alumno.{unique_suffix}"},
+    )
+    assert rejected.status_code == 403
+
+
 def test_admin_sets_handle_of_another_user(db_session, client, unique_suffix):
     f.ensure_role_catalog(db_session)
     school = f.create_school(db_session, f"Escuela {unique_suffix}")

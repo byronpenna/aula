@@ -250,8 +250,10 @@ def create_student_login(
     settings: Settings = Depends(get_settings),
     current: CurrentMembership = Depends(require_permission(USERS_MANAGE)),
 ) -> StudentLoginCreateOut:
-    profile, user, membership, invitation_sent, password = identity_service.create_login_for_student(
-        db, settings, current, student_id, payload, request.state.request_id
+    profile, user, membership, invitation_sent, password = (
+        identity_service.create_login_for_student(
+            db, settings, current, student_id, payload, request.state.request_id
+        )
     )
     user_base = _user_list_item_out(membership, user, payload.username)
     return StudentLoginCreateOut(

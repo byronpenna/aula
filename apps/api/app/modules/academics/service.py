@@ -132,7 +132,7 @@ def set_academic_year_status(
     status: str,
     request_id: str | None,
 ) -> AcademicYear:
-    year = academics_repo.get_academic_year(db, current.school_id, year_id)
+    year = academics_repo.get_academic_year(db, current.school_id, year_id, lock=True)
     if year is None:
         raise NotFoundError("El año académico indicado no existe en este colegio.")
     if year.status != status:
@@ -146,21 +146,32 @@ def set_academic_year_status(
     return year
 
 
+def _validate_grading_period_dates(year: AcademicYear, starts_on: date, ends_on: date) -> None:
+    if ends_on <= starts_on:
+        raise UnprocessableError("La fecha de fin debe ser posterior a la de inicio.")
+    if starts_on < year.starts_on or ends_on > year.ends_on:
+        raise UnprocessableError("Las fechas del período deben estar dentro del año académico.")
+
+
 def create_grading_period(
     db: Session, current: CurrentMembership, academic_year_id: uuid.UUID, name: str,
     starts_on: date, ends_on: date,
 ) -> GradingPeriod:
-    _require_academic_year(db, current.school_id, academic_year_id)
-    if ends_on <= starts_on:
-        raise UnprocessableError("ends_on debe ser posterior a starts_on.")
+    year = academics_repo.get_academic_year(db, current.school_id, academic_year_id, lock=True)
+    if year is None:
+        raise NotFoundError("El año académico indicado no existe en este colegio.")
+    clean_name = " ".join(name.split())
+    if not clean_name:
+        raise UnprocessableError("Escribe el nombre del período.")
+    _validate_grading_period_dates(year, starts_on, ends_on)
     if academics_repo.find_grading_period_by_normalized_name(
-        db, current.school_id, academic_year_id, _normalize(name)
+        db, current.school_id, academic_year_id, _normalize(clean_name)
     ):
-        raise ConflictError(f"Ya existe un período llamado '{name}' en ese año académico.")
+        raise ConflictError(f"Ya existe un período llamado '{clean_name}' en ese año académico.")
     period = GradingPeriod(
         school_id=current.school_id,
         academic_year_id=academic_year_id,
-        name=name,
+        name=clean_name,
         starts_on=starts_on,
         ends_on=ends_on,
     )
@@ -179,18 +190,27 @@ def update_grading_period(
     period = academics_repo.get_grading_period(db, current.school_id, grading_period_id)
     if period is None:
         raise NotFoundError("El período indicado no existe en este colegio.")
-    if payload.name is not None and academics_repo.find_grading_period_by_normalized_name(
-        db, current.school_id, period.academic_year_id, _normalize(payload.name),
-        exclude_id=grading_period_id,
-    ):
-        raise ConflictError(f"Ya existe un período llamado '{payload.name}' en ese año académico.")
+    year = academics_repo.get_academic_year(db, current.school_id, period.academic_year_id, lock=True)
+    if year is None:
+        raise NotFoundError("El año académico indicado no existe en este colegio.")
+    db.refresh(period)
+    changes = payload.model_dump(exclude_none=True)
+    if payload.name is not None:
+        name = " ".join(payload.name.split())
+        if not name:
+            raise UnprocessableError("Escribe el nombre del período.")
+        if academics_repo.find_grading_period_by_normalized_name(
+            db, current.school_id, period.academic_year_id, _normalize(name),
+            exclude_id=grading_period_id,
+        ):
+            raise ConflictError(f"Ya existe un período llamado '{name}' en ese año académico.")
+        changes["name"] = name
 
-    starts_on = payload.starts_on if payload.starts_on is not None else period.starts_on
-    ends_on = payload.ends_on if payload.ends_on is not None else period.ends_on
-    if ends_on <= starts_on:
-        raise UnprocessableError("ends_on debe ser posterior a starts_on.")
-
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    if payload.starts_on is not None or payload.ends_on is not None:
+        _validate_grading_period_dates(
+            year, payload.starts_on or period.starts_on, payload.ends_on or period.ends_on,
+        )
+    for field, value in changes.items():
         setattr(period, field, value)
     db.commit()
     db.refresh(period)
@@ -673,15 +693,28 @@ def list_visible_courses(
     return academics_repo.list_courses_for_students(db, current.school_id, student_ids)
 
 
+def require_open_enrollment_year(
+    db: Session, school_id: uuid.UUID, year_id: uuid.UUID, *, lock: bool = False
+) -> AcademicYear:
+    year = academics_repo.get_academic_year(db, school_id, year_id, lock=lock)
+    if year is None:
+        raise NotFoundError("El año académico indicado no existe en este colegio.")
+    if year.status != "active":
+        raise ConflictError("El año académico está cerrado. No admite nuevas matrículas.")
+    return year
+
+
 def create_enrollment(
     db: Session, current: CurrentMembership, payload: EnrollmentCreate, request_id: str | None
 ) -> Enrollment:
     """La matrícula inicial genera inscripciones de cursos transaccionalmente
     (sección 7): todo se confirma en una sola transacción o nada."""
-    _require_academic_year(db, current.school_id, payload.academic_year_id)
+    require_open_enrollment_year(db, current.school_id, payload.academic_year_id, lock=True)
     section = academics_repo.get_section(db, current.school_id, payload.section_id)
     if section is None:
         raise NotFoundError("La sección indicada no existe en este colegio.")
+    if section.academic_year_id != payload.academic_year_id:
+        raise UnprocessableError("La sección no pertenece al año académico seleccionado.")
     student = identity_repo.get_student_profile(db, payload.student_id)
     if student is None or student.school_id != current.school_id:
         raise NotFoundError("El alumno indicado no existe en este colegio.")
@@ -896,6 +929,8 @@ def enroll_student_in_course(
     student = identity_repo.get_student_profile(db, student_id)
     if student is None or student.school_id != current.school_id:
         raise NotFoundError("El alumno indicado no existe en este colegio.")
+
+    require_open_enrollment_year(db, current.school_id, course.academic_year_id, lock=True)
 
     if not academics_repo.is_student_enrolled_in_course(db, course_id, student_id):
         enrollment = academics_repo.find_enrollment(

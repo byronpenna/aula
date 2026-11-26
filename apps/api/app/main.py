@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, install_request_logging
+from app.modules.academics.bulk_enrollment import router as enrollment_batch_router
 from app.modules.academics.router import router as academics_router
 from app.modules.billing.router import router as billing_router
 from app.modules.books.router import router as books_router
@@ -47,6 +48,7 @@ app.add_middleware(
 api_v1 = "/api/v1"
 app.include_router(identity_router, prefix=api_v1)
 app.include_router(academics_router, prefix=api_v1)
+app.include_router(enrollment_batch_router, prefix=api_v1)
 app.include_router(grading_router, prefix=api_v1)
 app.include_router(evaluations_router, prefix=api_v1)
 app.include_router(learning_router, prefix=api_v1)

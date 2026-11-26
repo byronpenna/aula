@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, time
 
-from sqlalchemy import ForeignKey, Time, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, Time, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -202,7 +202,10 @@ class Enrollment(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
 class CourseEnrollment(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     __tablename__ = "course_enrollments"
     __table_args__ = (
-        UniqueConstraint("course_id", "student_id", name="uq_course_enrollment_student"),
+        Index(
+            "uq_course_enrollment_active_student", "course_id", "student_id",
+            unique=True, postgresql_where=text("status = 'active'"),
+        ),
     )
 
     course_id: Mapped[uuid.UUID] = mapped_column(
