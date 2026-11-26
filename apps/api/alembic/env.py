@@ -41,6 +41,17 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# Esquemas que maneja la app: `public` (None) y los declarados en los modelos
+# (p. ej. `content` para noticias). Sin `include_schemas`, autogenerate/check
+# no inspecciona `content` y reporta sus tablas como faltantes.
+_MANAGED_SCHEMAS = {None, *(t.schema for t in target_metadata.tables.values())}
+
+
+def include_name(name, type_, parent_names):  # type: ignore[no-untyped-def]
+    if type_ == "schema":
+        return name in _MANAGED_SCHEMAS
+    return True
+
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
@@ -61,7 +72,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_schemas=True,
+            include_name=include_name,
+        )
         with context.begin_transaction():
             context.run_migrations()
 
