@@ -50,6 +50,7 @@ from app.modules.attendance import models as attendance_models  # noqa: E402,F40
 from app.modules.billing import models as billing_models  # noqa: E402,F401
 from app.modules.books import models as books_models  # noqa: E402,F401
 from app.modules.calendar_sync import models as calendar_sync_models  # noqa: E402,F401
+from app.modules.conduct import models as conduct_models  # noqa: E402,F401
 from app.modules.evaluations import models as evaluations_models  # noqa: E402,F401
 from app.modules.files import models as files_models  # noqa: E402,F401
 from app.modules.grading import models as grading_models  # noqa: E402,F401

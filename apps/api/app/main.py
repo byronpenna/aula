@@ -13,6 +13,7 @@ from app.modules.billing.family import router as family_payments_router
 from app.modules.billing.router import router as billing_router
 from app.modules.books.router import router as books_router
 from app.modules.books.router import webhook_router as books_webhook_router
+from app.modules.conduct.router import router as conduct_router
 from app.modules.calendar_sync.router import oauth_router as google_oauth_router
 from app.modules.evaluations.router import router as evaluations_router
 from app.modules.files.router import router as files_router
@@ -52,6 +53,7 @@ api_v1 = "/api/v1"
 app.include_router(identity_router, prefix=api_v1)
 app.include_router(academics_router, prefix=api_v1)
 app.include_router(attendance_router, prefix=api_v1)
+app.include_router(conduct_router, prefix=api_v1)
 app.include_router(enrollment_batch_router, prefix=api_v1)
 app.include_router(grading_router, prefix=api_v1)
 app.include_router(evaluations_router, prefix=api_v1)

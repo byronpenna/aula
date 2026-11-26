@@ -15,6 +15,7 @@ from typing import Any
 
 from app.core.permissions import ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS
 from app.db.session import SessionLocal
+from app.modules.conduct.service import ensure_default_catalog as ensure_default_conduct_catalog
 from app.modules.identity.models import (
     MembershipRole,
     Permission,
@@ -76,6 +77,7 @@ def run(users: list[dict[str, Any]], school_name: str = "Colegio Demo") -> dict[
             defaults={"timezone": "America/El_Salvador", "currency": "USD", "status": "active"},
         )
         db.flush()
+        ensure_default_conduct_catalog(db, school.id)
 
         created = []
         for u in users:

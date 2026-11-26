@@ -46,6 +46,12 @@ AUDIT_READ = "audit:read"
 BOOKS_MANAGE = "books:manage"
 BOOKS_READ = "books:read"
 
+# Conducta (app/modules/conduct): CONDUCT_REPORT es registrar faltas de alumnos
+# (el docente solo en sus propios cursos); CONDUCT_MANAGE es administrar el
+# catálogo de faltas y medidas, ver todos los casos, resolverlos y anularlos.
+CONDUCT_REPORT = "conduct:report"
+CONDUCT_MANAGE = "conduct:manage"
+
 ALL_PERMISSIONS: dict[str, str] = {
     USERS_MANAGE: "Invitar, desactivar y administrar usuarios del colegio",
     ROLES_MANAGE: "Ver y editar roles y su matriz de permisos",
@@ -65,6 +71,8 @@ ALL_PERMISSIONS: dict[str, str] = {
     PUBLIC_SITE_MANAGE: "Administrar el contenido del sitio público (noticias y otros)",
     BOOKS_MANAGE: "Administrar el catálogo de libros y registrar compras por colecturía",
     BOOKS_READ: "Consultar el catálogo de libros y la propia biblioteca",
+    CONDUCT_REPORT: "Registrar faltas de conducta de alumnos",
+    CONDUCT_MANAGE: "Administrar el catálogo de conducta y resolver o anular casos",
 }
 
 # Rol -> permisos por defecto, usado solo por el seed para poblar role_permissions.
@@ -78,6 +86,8 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         ENROLLMENT_MANAGE,
         GUARDIAN_LINK_MANAGE,
         BOOKS_READ,
+        CONDUCT_REPORT,
+        CONDUCT_MANAGE,
     ],
     "teacher": [
         COURSE_READ,
@@ -87,6 +97,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         GRADE_RECORD,
         GRADE_PUBLISH,
         BOOKS_READ,
+        CONDUCT_REPORT,
     ],
     "student": [COURSE_READ, SUBMISSION_CREATE, BOOKS_READ],
     "guardian": [COURSE_READ, REPORT_READ, BOOKS_READ],

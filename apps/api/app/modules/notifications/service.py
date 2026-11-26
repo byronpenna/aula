@@ -13,6 +13,7 @@ from app.core.permissions import BILLING_MANAGE, COURSE_READ
 from app.modules.academics.models import CourseEnrollment
 from app.modules.academics.service import list_visible_courses
 from app.modules.billing.models import StudentInstallment, StudentPaymentPlan
+from app.modules.conduct.models import ConductReport
 from app.modules.evaluations.models import Evaluation, EvaluationGrade
 from app.modules.grading.models import CriterionGrade
 from app.modules.identity import repository as identity_repo
@@ -28,7 +29,7 @@ DEADLINE_WINDOW = timedelta(days=7)
 
 class Notification(BaseModel):
     key: str
-    kind: Literal["assignment", "grade", "message", "payment"]
+    kind: Literal["assignment", "grade", "message", "payment", "conduct"]
     title: str
     detail: str
     href: str
@@ -233,6 +234,42 @@ def _payment_notices(db, school_id, today: date):
     ]
 
 
+def _severe_conduct(db, current, since):
+    """Faltas graves de los hijos de un tutor (registradas o generadas por
+    acumulación): el aviso es automático, el tutor no tiene que buscarlas."""
+    student_ids = {
+        link.student_id
+        for link in identity_repo.get_active_guardian_links_for_user(
+            db, current.school_id, current.membership.user_id
+        )
+    }
+    if not student_ids:
+        return []
+    reports = db.scalars(
+        select(ConductReport)
+        .where(
+            ConductReport.school_id == current.school_id,
+            ConductReport.student_id.in_(student_ids),
+            ConductReport.severity == "severe",
+            ConductReport.status != "voided",
+            ConductReport.created_at >= since,
+        )
+        .order_by(ConductReport.created_at.desc(), ConductReport.id)
+        .limit(FEED_LIMIT)
+    )
+    return [
+        Notification(
+            key=f"conduct:{report.id}",
+            kind="conduct",
+            title="Falta grave registrada",
+            detail=report.code_label,
+            href=f"/students/{report.student_id}?tab=conducta",
+            occurred_at=report.created_at,
+        )
+        for report in reports
+    ]
+
+
 def build_feed(db: Session, current: CurrentMembership) -> list[Notification]:
     now = datetime.now(UTC)
     since = now - HISTORY
@@ -251,6 +288,8 @@ def build_feed(db: Session, current: CurrentMembership) -> list[Notification]:
             events.extend(_group_messages(db, current, courses, since))
     if "student" in current.role_codes:
         events.extend(_direct_messages(db, current, since))
+    if "guardian" in current.role_codes:
+        events.extend(_severe_conduct(db, current, since))
     if BILLING_MANAGE in current.permission_codes:
         events.extend(_payment_notices(db, current.school_id, date.today()))
     return sorted(events, key=lambda event: (event.occurred_at, event.key), reverse=True)[

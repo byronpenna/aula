@@ -32,6 +32,15 @@ from app.modules.academics.models import (  # noqa: E402
     Subject,
     SubjectGradeLevel,
 )
+from app.modules.conduct.service import (  # noqa: E402
+    ensure_default_catalog as ensure_default_conduct_catalog,
+)
+
+# Nunca se usa directo en este script, pero debe importarse para que SQLAlchemy
+# registre la tabla `files` antes de resolver la FK de
+# StudentProfile.photo_file_id (si no, falla con NoReferencedTableError).
+from app.modules.files.models import File  # noqa: E402,F401
+from app.modules.grading.models import Rubric, RubricCriterion  # noqa: E402
 from app.modules.identity.models import (  # noqa: E402
     GuardianStudentLink,
     LocalAuthCredential,
@@ -44,14 +53,8 @@ from app.modules.identity.models import (  # noqa: E402
     StudentProfile,
     User,
 )
-from app.modules.grading.models import Rubric, RubricCriterion  # noqa: E402
 from app.modules.identity.service import hash_password  # noqa: E402
 from app.modules.learning.models import Assignment  # noqa: E402
-
-# Nunca se usa directo en este script, pero debe importarse para que SQLAlchemy
-# registre la tabla `files` antes de resolver la FK de
-# StudentProfile.photo_file_id (si no, falla con NoReferencedTableError).
-from app.modules.files.models import File  # noqa: E402,F401
 
 LOCAL_DEV_PASSWORD = "aula-local-dev"
 
@@ -117,6 +120,7 @@ def main() -> None:
             defaults={"timezone": "America/El_Salvador", "currency": "USD", "status": "active"},
         )
         db.flush()
+        ensure_default_conduct_catalog(db, school.id)
 
         admin = ensure_user_with_login(
             db,
