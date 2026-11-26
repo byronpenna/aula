@@ -27,6 +27,7 @@ import { AdminDashboardPage } from "./routes/AdminDashboardPage";
 import { AdminUsersPage } from "./routes/AdminUsersPage";
 import { AdminRolesPage } from "./routes/AdminRolesPage";
 import { BillingAdminPage } from "./routes/BillingAdminPage";
+import { EarlyFollowupPage } from "./routes/EarlyFollowupPage";
 import { ConsolidatedReportsPage } from "./routes/ConsolidatedReportsPage";
 import { AccountingPage } from "./routes/AccountingPage";
 
@@ -69,6 +70,7 @@ function App() {
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/notificaciones" element={<NotificationsPage />} />
               <Route path="/reporteria" element={<ConsolidatedReportsPage />} />
+              <Route path="/reporteria/seguimiento" element={<EarlyFollowupPage />} />
               <Route path="/mensajes" element={<MessagesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/assignments/:assignmentId" element={<AssignmentDetailPage />} />

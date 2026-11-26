@@ -1,3 +1,5 @@
+import { ReportNavigation } from "../components/ReportNavigation";
+import { DatePicker } from "../components/DatePicker";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
@@ -5,9 +7,9 @@ import { useAuth } from "../context/AuthContext";
 import { apiClient } from "../lib/apiClient";
 import { formatDateOnly } from "../lib/dates";
 import { formatMoney } from "../lib/money";
+import { defaultReportDates, useReportOptions, type ReportOption } from "../lib/reportFilters";
 
 type GroupBy = "year" | "grade" | "course";
-type Option = { id: string; label: string };
 
 interface Filters {
   group_by: GroupBy;
@@ -36,6 +38,10 @@ interface Totals {
   outstanding_amount: string;
   overdue_amount: string;
   overdue_student_months: number;
+  attendance_present: number;
+  attendance_absent: number;
+  attendance_late: number;
+  attendance_justified: number;
 }
 
 const inputClass = "focus-ring mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm";
@@ -43,13 +49,7 @@ const number = new Intl.NumberFormat("es-SV", { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("es-SV", { style: "percent", maximumFractionDigits: 1 });
 
 function defaultFilters(): Filters {
-  const now = new Date();
-  const through_date = now.toISOString().slice(0, 10);
-  now.setUTCDate(now.getUTCDate() - 29);
-  return {
-    group_by: "grade", year_id: "", grade_id: "", course_id: "",
-    from_date: now.toISOString().slice(0, 10), through_date,
-  };
+  return { group_by: "grade", year_id: "", grade_id: "", course_id: "", ...defaultReportDates() };
 }
 
 function duration(seconds: number) {
@@ -73,13 +73,7 @@ function ConsolidatedReport({ schoolId, userId }: { schoolId: string; userId: st
   const [applied, setApplied] = useState(draft);
   const [validation, setValidation] = useState("");
   const scope = ["reports", "consolidated", schoolId, userId];
-  const options = useQuery({
-    queryKey: [...scope, "filters"],
-    queryFn: async ({ signal }) =>
-      (await apiClient.get<{ years: Option[]; grades: Option[]; courses: Option[] }>(
-        "/reports/consolidated/filters", { signal, params: { school_id: schoolId } },
-      )).data,
-  });
+  const options = useReportOptions(schoolId, userId);
   const report = useQuery({
     queryKey: [...scope, applied],
     queryFn: async ({ signal }) => {
@@ -94,6 +88,7 @@ function ConsolidatedReport({ schoolId, userId }: { schoolId: string; userId: st
   return (
     <div className="space-y-5">
       <h1 className="font-display text-2xl font-semibold text-brand-900">Reportería</h1>
+      <ReportNavigation />
       {options.isLoading && <LoadingState label="Cargando filtros…" />}
       {options.isError && <ErrorState error={options.error} />}
       {options.data && (
@@ -129,13 +124,13 @@ function ConsolidatedReport({ schoolId, userId }: { schoolId: string; userId: st
               onChange={(course_id) => setDraft({ ...draft, course_id })} />
             <label className="text-sm font-medium">
               Desde
-              <input className={inputClass} type="date" required value={draft.from_date}
-                onChange={(event) => setDraft({ ...draft, from_date: event.target.value })} />
+              <DatePicker className={inputClass} aria-required value={draft.from_date}
+                onChange={(from_date) => setDraft({ ...draft, from_date })} />
             </label>
             <label className="text-sm font-medium">
               Hasta
-              <input className={inputClass} type="date" required value={draft.through_date}
-                onChange={(event) => setDraft({ ...draft, through_date: event.target.value })} />
+              <DatePicker className={inputClass} aria-required value={draft.through_date}
+                onChange={(through_date) => setDraft({ ...draft, through_date })} />
             </label>
           </div>
           <p className="text-sm text-slate-600">
@@ -188,7 +183,7 @@ function ConsolidatedReport({ schoolId, userId }: { schoolId: string; userId: st
 }
 
 function FilterSelect({ label, value, options, onChange }: {
-  label: string; value: string; options: Option[]; onChange: (value: string) => void;
+  label: string; value: string; options: ReportOption[]; onChange: (value: string) => void;
 }) {
   return (
     <label className="text-sm font-medium">
@@ -228,6 +223,19 @@ function ReportMetrics({ totals }: { totals: Totals }) {
           {[
             ["A tiempo", totals.on_time], ["Con retraso", totals.late],
             ["Pendientes", totals.pending], ["Vencidas", totals.overdue],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-md border border-brand-100 p-2">
+              <dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div>
+        <p className="mb-1 font-semibold text-brand-900">Asistencia</p>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ["Presente", totals.attendance_present], ["Ausente", totals.attendance_absent],
+            ["Tardanza", totals.attendance_late], ["Justificada", totals.attendance_justified],
           ].map(([label, value]) => (
             <div key={label} className="rounded-md border border-brand-100 p-2">
               <dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>

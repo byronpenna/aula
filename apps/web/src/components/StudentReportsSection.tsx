@@ -1,3 +1,4 @@
+import { DatePicker } from "./DatePicker";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -5,6 +6,11 @@ import { EmptyState, ErrorState, LoadingState } from "./States";
 import { useAuth } from "../context/AuthContext";
 import { apiClient, ApiError } from "../lib/apiClient";
 import { formatDateOnly } from "../lib/dates";
+import {
+  ATTENDANCE_STATUS_CLASSES,
+  ATTENDANCE_STATUS_LABELS,
+  type StudentAttendanceHistoryItem,
+} from "../lib/attendance";
 
 interface Activity {
   active_seconds: number;
@@ -95,6 +101,19 @@ function StudentReport({
     queryFn: async ({ signal }) =>
       (await apiClient.get<AcademicReport>(`/reports/students/${studentId}/academic`, { signal, params })).data,
   });
+  // El historial de asistencia no toma rango de fechas en el backend (siempre
+  // trae todo): se filtra acá al rango ya elegido para esta ficha, mismo
+  // criterio visual que el resto de esta sección.
+  const attendance = useQuery({
+    queryKey: [...queryScope, "attendance"],
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<StudentAttendanceHistoryItem[]>(
+          `/students/${studentId}/attendance`,
+          { signal },
+        )
+      ).data,
+  });
   if (academic.error instanceof ApiError && [403, 404].includes(academic.error.status)) {
     return null;
   }
@@ -120,13 +139,13 @@ function StudentReport({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
             Desde
-            <input type="date" className={inputClass} required value={dates.from_date}
-              onChange={(event) => setDates({ ...dates, from_date: event.target.value })} />
+            <DatePicker className={inputClass} aria-required value={dates.from_date}
+              onChange={(from_date) => setDates({ ...dates, from_date })} />
           </label>
           <label className="text-sm font-medium">
             Hasta
-            <input type="date" className={inputClass} required value={dates.through_date}
-              onChange={(event) => setDates({ ...dates, through_date: event.target.value })} />
+            <DatePicker className={inputClass} aria-required value={dates.through_date}
+              onChange={(through_date) => setDates({ ...dates, through_date })} />
           </label>
         </div>
         <p className="text-sm text-slate-600">Las fechas en UTC se aplican a la actividad y a los vencimientos de tareas.</p>
@@ -148,6 +167,15 @@ function StudentReport({
           <GradesReport grades={academic.data.grades} />
           <DeliveriesReport deliveries={academic.data.deliveries} />
         </>
+      )}
+      {attendance.isLoading && <LoadingState label="Cargando asistencia…" />}
+      {attendance.isError && <ErrorState error={attendance.error} />}
+      {attendance.data && (
+        <AttendanceReport
+          history={attendance.data}
+          fromDate={filters.from_date}
+          throughDate={filters.through_date}
+        />
       )}
     </section>
   );
@@ -228,6 +256,79 @@ function GradesReport({ grades }: { grades: AcademicReport["grades"] }) {
             </tbody>
           </table>
         </div>
+      )}
+    </Panel>
+  );
+}
+
+function AttendanceReport({
+  history,
+  fromDate,
+  throughDate,
+}: {
+  history: StudentAttendanceHistoryItem[];
+  fromDate: string;
+  throughDate: string;
+}) {
+  const rows = history.filter(
+    (item) => item.session_date >= fromDate && item.session_date <= throughDate,
+  );
+  const counts = { present: 0, absent: 0, late: 0, justified: 0 } as Record<
+    StudentAttendanceHistoryItem["status"],
+    number
+  >;
+  for (const row of rows) counts[row.status]++;
+
+  return (
+    <Panel title="Asistencia" hint="Estado por clase en el rango seleccionado.">
+      {rows.length === 0 ? (
+        <EmptyState title="No hay asistencia registrada en este rango" />
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(Object.keys(counts) as (keyof typeof counts)[]).map((status) => (
+              <div className={`rounded-md p-2 ${ATTENDANCE_STATUS_CLASSES[status]}`} key={status}>
+                <dt className="text-xs font-medium">{ATTENDANCE_STATUS_LABELS[status]}</dt>
+                <dd className="text-xl font-semibold">{counts[status]}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="overflow-x-auto">
+            <table aria-label="Historial de asistencia" className="w-full text-sm">
+              <thead className="bg-brand-50 text-brand-900">
+                <tr>
+                  {["Fecha", "Estado", "Justificación"].map((label) => (
+                    <th key={label} scope="col" className={cellClass}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => (
+                  <tr key={row.session_id}>
+                    <td className={cellClass}>
+                      <Link
+                        className="focus-ring text-brand-700 underline"
+                        to={`/courses/${row.course_id}?tab=asistencia`}
+                      >
+                        {formatDateOnly(row.session_date)}
+                      </Link>
+                    </td>
+                    <td className={cellClass}>
+                      <span
+                        className={`whitespace-nowrap rounded px-2 py-1 text-xs font-medium ${ATTENDANCE_STATUS_CLASSES[row.status]}`}
+                      >
+                        {ATTENDANCE_STATUS_LABELS[row.status]}
+                      </span>
+                    </td>
+                    <td className={cellClass}>{row.justification ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Panel>
   );
