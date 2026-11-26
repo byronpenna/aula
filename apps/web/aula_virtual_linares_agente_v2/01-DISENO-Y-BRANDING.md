@@ -7,6 +7,8 @@ Identidad textual del sitio: **Colegio Coronel Francisco Linares**, lema **«Dio
 
 **La paleta numérica de este documento es provisional**, deducida de los mockups. El agente debe buscar primero el CSS/design tokens y los recursos originales del sitio público. Si difieren, extraer y aplicar los valores reales en un único tema compartido o mapeado, no duplicar CSS a mano en cada módulo.
 
+Para implementar una pantalla en la aplicación actual, aplicar las [reglas de diseño de Aula Virtual](#9-reglas-de-diseño-de-aula-virtual). Estas concretan el brief con los colores, componentes y patrones presentes en el repositorio.
+
 ## 2. Comparación: original → rediseño
 
 | Elemento | Pantalla original | Pantalla nueva |
@@ -121,3 +123,23 @@ En móviles, la matriz de roles necesita vista por módulo expandible o desplaza
 - `assets/04-roles-permisos.png` — referencia de diseño; una casilla azul en la imagen **no significa permiso concedido en producción**.
 
 **Aceptación visual:** dashboard, cursos, usuarios y roles deben percibirse como partes del mismo sitio institucional. Antes de dar por terminado, comparar capturas reales de escritorio y móvil con las imágenes y documentar diferencias intencionales.
+
+## 9. Reglas de diseño de Aula Virtual
+
+### Marca, tipografía y superficies
+
+- Aplicar los tokens `brand-*` y `accent-*` del tema de Aula. Usar azul marino para títulos, blanco para superficies de trabajo y azul claro para el fondo. Concentrar el amarillo en un detalle de orientación o en la acción principal, con texto azul marino si sirve de fondo. Reservar el rojo para errores y acciones peligrosas. [Tema de Aula](../src/index.css) · [Identidad institucional](../../../PRODUCT.md#brand-commitments)
+- Usar `font-display` (Poppins con respaldo del sistema) en encabezados y `font-sans` (Inter con respaldo del sistema) para lectura y controles. En escritorio, comenzar con un título de 28–32 px, secciones de 20–22 px y contenido de 14–16 px. Permitir que los nombres largos ocupen otra línea.
+- Alinear título, sección y contenido sobre el mismo margen. Separar secciones con más espacio que los elementos de una misma sección. Agrupar datos que se leen juntos en una superficie con borde fino, radio `rounded-xl` o `rounded-2xl` y 16–24 px interiores. Dentro de un listado bastan el espacio o un divisor entre filas.
+
+### Navegación y tareas
+
+- Dar a cada pantalla un solo título principal. En `/admin`, «Administración» identifica el lugar, y títulos como «Catálogo académico» identifican lo que se puede consultar. Añadir una frase explicativa cuando aclare el alcance del contenido o una decisión.
+- Dar prioridad visual a una tarea frecuente que el usuario pueda realizar. Mantener las acciones relacionadas cerca de los datos afectados. Usar el vocabulario de la pantalla de destino y reservar los verbos «Crear» o «Nuevo» para controles que abran un formulario de alta. «Cursos» identifica el catálogo y «Gestionar inscripciones» conduce a la gestión de inscripciones.
+- Ofrecer únicamente destinos disponibles para los permisos de la persona. Si toda una tarjeta lleva a un destino, usar un enlace con nombre reconocible y un solo punto de tabulación. Mantener la indicación de la sección activa al cambiar de pantalla.
+
+### Indicadores, mensajes y comprobación
+
+- Mostrar cada indicador con nombre, valor y alcance. Si todos comparten el mismo período, indicarlo una vez en el encabezado del grupo. Usar cero para una consulta completada sin registros. Ofrecer texto accesible durante la carga y un mensaje legible si falla una consulta. Mantener disponibles las demás tareas cuando falla un indicador.
+- Aplicar `focus-ring` a los controles y acompañar cada estado con texto. Revisar el contraste sobre la superficie real, incluido el texto secundario. En controles compactos, ampliar el área pulsable con espacio interior. Respetar la preferencia de movimiento reducido en las transiciones.
+- Comprobar en pantalla estrecha (320–375 px) que títulos, cantidades y acciones se leen sin desplazamiento horizontal de la página. En escritorio, comprobar la alineación de los valores y el orden de lectura. Recorrer la pantalla con Tab y activar sus enlaces con Enter para verificar que la etiqueta anticipa el destino.

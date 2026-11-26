@@ -1,5 +1,6 @@
-import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { ChevronRightIcon } from "./icons";
 
 interface MetricCardProps {
   label: string;
@@ -7,33 +8,44 @@ interface MetricCardProps {
   isLoading: boolean;
   isError: boolean;
   href?: string;
+  icon?: ReactNode;
 }
 
-// Nunca inventa un número: mientras carga muestra un esqueleto, si falla dice "No
-// disponible" en vez de mostrar 0 o el mockup ("156 cursos" es ilustrativo, no un
-// dato real — ver 01-DISENO-Y-BRANDING.md §8).
-export function MetricCard({ label, value, isLoading, isError, href }: MetricCardProps) {
-  const content: ReactNode = isLoading ? (
-    <span className="block h-8 w-12 animate-pulse rounded bg-brand-100" aria-hidden="true" />
-  ) : isError ? (
-    <span className="text-base font-medium text-slate-400">No disponible</span>
-  ) : (
-    <span className="text-3xl font-bold text-brand-900">{value}</span>
+export function MetricCard({ label, value, isLoading, isError, href, icon }: MetricCardProps) {
+  const available = !isLoading && !isError && value !== undefined;
+  const linkTarget = available || icon ? href : undefined;
+  const cardClass = `group h-full rounded-xl border border-brand-100 bg-white shadow-sm ${
+    icon ? "flex items-center gap-3 p-3 md:grid md:grid-cols-[1fr_auto] md:gap-0 md:p-4"
+      : "block p-4"
+  }`;
+  const content = (
+    <>
+      {icon && (
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700">
+          {icon}
+        </span>
+      )}
+      {icon && linkTarget && <ChevronRightIcon className="hidden size-4 text-slate-500 md:block" />}
+      <span className={icon
+        ? "flex-1 text-sm font-medium text-slate-700 md:order-last md:col-span-2 md:mt-1"
+        : "block text-xs font-medium uppercase tracking-wide text-brand-700"}>
+        {label}
+      </span>
+      <span className={icon ? "sm:col-span-2 md:mt-3" : "mt-1 block"} aria-live="polite">
+        {isLoading ? (
+          <><span className="sr-only">Cargando</span><span aria-hidden="true" className="block h-8 w-12 rounded bg-brand-100 motion-safe:animate-pulse" /></>
+        ) : available ? (
+          <span className="text-3xl leading-tight font-bold text-brand-900 tabular-nums">{value}</span>
+        ) : (
+          <span className="text-sm font-medium text-slate-600">No disponible</span>
+        )}
+      </span>
+    </>
   );
 
-  const card = (
-    <div className="rounded-xl border border-brand-100 bg-white p-4 shadow-sm">
-      <p className="text-xs font-medium uppercase tracking-wide text-brand-700">{label}</p>
-      <div className="mt-1">{content}</div>
-    </div>
-  );
-
-  if (href && !isLoading && !isError) {
-    return (
-      <Link to={href} className="focus-ring block rounded-xl transition-shadow hover:shadow-md">
-        {card}
-      </Link>
-    );
-  }
-  return card;
+  return linkTarget ? (
+    <Link to={linkTarget} className={`${cardClass} focus-ring hover:border-brand-300 hover:shadow-md motion-safe:transition-shadow`}>
+      {content}
+    </Link>
+  ) : <div className={cardClass}>{content}</div>;
 }

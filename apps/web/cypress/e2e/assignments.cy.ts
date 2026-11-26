@@ -16,7 +16,16 @@ describe("Tareas: crear, publicar, entregar y revisar", () => {
 
     cy.contains("button", "Nueva tarea").click();
     cy.get('[name="title"]').type(title);
-    cy.get('[name="due_at"]').type("2027-01-15T10:00");
+    cy.get("#due_at").type("31/02/2027").blur();
+    cy.contains('[role="alert"]', "Escribe una fecha válida").should("be.visible");
+    cy.get("#due_at").clear().type("15012027").blur().should("have.value", "15/01/2027");
+    cy.get("#due_at").parent().find('button[aria-label="Elegir fecha"]').click();
+    cy.get('[role="dialog"][aria-label="Elegir fecha"]').within(() => {
+      cy.get(".rdp-years_dropdown").select("2027", { force: true });
+      cy.get(".rdp-months_dropdown").select("0", { force: true });
+      cy.get('[data-day="2027-01-15"] button').click();
+    });
+    cy.get('input[aria-label="Hora límite"]').type("10:00");
 
     cy.intercept("POST", "**/courses/*/assignments").as("createAssignment");
     cy.contains("form button", "Guardar borrador").click();
