@@ -8,6 +8,7 @@ import { apiClient } from "../lib/apiClient";
 import type {
   Assignment,
   Course,
+  CourseBatchEnrollResult,
   CourseCalendarEvent,
   CourseGoogleSyncStatus,
   CourseResources,
@@ -21,6 +22,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { CourseSettingsPanel } from "../components/CourseSettingsPanel";
+import { CourseEnrollDialog } from "../components/CourseEnrollDialog";
 import { downloadFile } from "../lib/download";
 import {
   extractTimeFromIso,
@@ -748,8 +750,15 @@ function normalizeSearchText(value: string): string {
 function CourseStudentsSection({ courseId }: { courseId: string }) {
   const queryClient = useQueryClient();
   const [isEnrolling, setIsEnrolling] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
   const [studentSearch, setStudentSearch] = useState("");
+
+  // Curso en caché (lo carga el encabezado): su sección permite sugerir en el
+  // modal "seleccionar los de esta sección".
+  const { data: course } = useQuery<Course>({
+    queryKey: ["courses", courseId],
+    queryFn: async () => (await apiClient.get(`/courses/${courseId}`)).data,
+  });
 
   const { data, isLoading, error } = useQuery<CourseStudent[]>({
     queryKey: ["courses", courseId, "students"],
@@ -766,33 +775,28 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
   });
   const canViewPhotos = permissions?.permissions.includes("enrollment:manage") ?? false;
 
-  const candidates = useQuery<CourseStudent[]>({
-    queryKey: ["courses", courseId, "enrollable-students"],
-    queryFn: async () => (await apiClient.get(`/courses/${courseId}/enrollable-students`)).data,
-    enabled: isEnrolling,
-  });
-
-  const enrollMutation = useMutation({
-    mutationFn: async (studentId: string) =>
-      (await apiClient.post(`/courses/${courseId}/students`, { student_id: studentId })).data,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["courses", courseId, "students"] });
-      queryClient.invalidateQueries({ queryKey: ["courses", courseId, "enrollable-students"] });
-      setSelectedStudentId("");
-      setIsEnrolling(false);
-    },
-  });
+  function handleEnrolled(result: CourseBatchEnrollResult) {
+    queryClient.invalidateQueries({ queryKey: ["courses", courseId, "students"] });
+    queryClient.invalidateQueries({ queryKey: ["courses", courseId, "enrollable-students"] });
+    const added = result.enrolled.length;
+    const parts = [
+      added === 1 ? "Se inscribió 1 alumno." : `Se inscribieron ${added} alumnos.`,
+    ];
+    if (result.already_enrolled > 0) {
+      parts.push(
+        result.already_enrolled === 1
+          ? "1 ya estaba inscrito."
+          : `${result.already_enrolled} ya estaban inscritos.`,
+      );
+    }
+    setEnrollNotice(parts.join(" "));
+  }
 
   const terms = normalizeSearchText(studentSearch).trim().split(/\s+/).filter(Boolean);
   const visibleStudents = (data ?? []).filter((student) => {
     const label = normalizeSearchText(`${student.display_name ?? ""} ${student.student_number}`);
     return terms.every((term) => label.includes(term));
   });
-
-  const candidateLabel = (student: CourseStudent) =>
-    student.display_name
-      ? `${student.display_name} (${student.student_number})`
-      : student.student_number;
 
   return (
     <section className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm sm:p-5">
@@ -807,67 +811,48 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
         </div>
         <button
           type="button"
-          aria-expanded={isEnrolling}
-          className={
-            isEnrolling
-              ? "focus-ring inline-flex min-h-11 items-center rounded-full border border-brand-200 bg-white px-5 text-sm font-medium text-brand-800 hover:bg-brand-50"
-              : "focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900"
-          }
-          onClick={() => setIsEnrolling((v) => !v)}
+          aria-haspopup="dialog"
+          className="focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900"
+          onClick={() => {
+            setEnrollNotice(null);
+            setIsEnrolling(true);
+          }}
         >
-          {isEnrolling ? "Cancelar" : "Inscribir alumno"}
+          + Inscribir alumnos
         </button>
       </div>
 
       {isEnrolling && (
-        <form
-          className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-brand-50 p-3 ring-1 ring-inset ring-brand-100"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (selectedStudentId) enrollMutation.mutate(selectedStudentId);
-          }}
-        >
-          {candidates.isLoading && <LoadingState label="Cargando alumnos…" />}
-          {candidates.error && <ErrorState error={candidates.error} />}
-          {candidates.data && candidates.data.length === 0 && (
-            <p className="text-sm text-brand-700">
-              No hay alumnos del colegio pendientes de inscribir en este curso.
-            </p>
-          )}
-          {candidates.data && candidates.data.length > 0 && (
-            <>
-              <select
-                value={selectedStudentId}
-                onChange={(e) => setSelectedStudentId(e.target.value)}
-                aria-label="Alumno a inscribir"
-                className="focus-ring min-h-11 min-w-0 flex-1 rounded-xl border border-brand-100 bg-white px-3 text-sm text-brand-900"
-              >
-                <option value="">Selecciona un alumno…</option>
-                {candidates.data.map((student) => (
-                  <option key={student.id} value={student.id}>
-                    {candidateLabel(student)}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                disabled={!selectedStudentId || enrollMutation.isPending}
-                className="focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
-              >
-                Inscribir
-              </button>
-            </>
-          )}
-          {enrollMutation.isError && <ErrorState error={enrollMutation.error} />}
-        </form>
+        <CourseEnrollDialog
+          courseId={courseId}
+          courseSectionId={course?.section_id ?? null}
+          onClose={() => setIsEnrolling(false)}
+          onEnrolled={handleEnrolled}
+        />
       )}
+
+      <div role="status" aria-live="polite">
+        {enrollNotice && (
+          <p className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 ring-1 ring-inset ring-emerald-200">
+            {enrollNotice}
+            <button
+              type="button"
+              aria-label="Cerrar aviso"
+              onClick={() => setEnrollNotice(null)}
+              className="focus-ring rounded-full p-1 text-emerald-800 hover:bg-emerald-100"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </p>
+        )}
+      </div>
 
       {isLoading && <LoadingState label="Cargando estudiantes…" />}
       {error && <ErrorState error={error} />}
       {data && data.length === 0 && (
         <EmptyState
           title="Sin estudiantes matriculados"
-          description="Todavía no hay alumnos inscritos en este curso."
+          description="Usa «Inscribir alumnos» para agregar a uno o varios alumnos a la vez."
         />
       )}
       {!!data?.length && (

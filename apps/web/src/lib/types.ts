@@ -288,6 +288,18 @@ export interface CourseStudent {
   photo_file_id: string | null;
 }
 
+// Candidato para "Inscribir alumnos": su sección en el año del curso, si tiene
+// matrícula activa (GET /courses/{id}/enrollable-students).
+export interface CourseEnrollableStudent extends CourseStudent {
+  section_id: string | null;
+  section_label: string | null;
+}
+
+export interface CourseBatchEnrollResult {
+  enrolled: CourseStudent[];
+  already_enrolled: number;
+}
+
 export interface ResourceLink {
   id: string;
   resource_section_id: string;
