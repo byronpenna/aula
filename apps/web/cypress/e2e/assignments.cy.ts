@@ -34,9 +34,9 @@ describe("Tareas: crear, publicar, entregar y revisar", () => {
       cy.wrap(assignmentId).as("assignmentId");
     });
 
-    cy.contains("li", title).should("contain.text", "draft");
+    cy.contains("li", title).should("contain.text", "Borrador");
     cy.contains("li", title).contains("button", "Publicar").click();
-    cy.contains("li", title).should("contain.text", "published");
+    cy.contains("li", title).should("contain.text", "Publicado");
     cy.contains("li", title).contains("button", "Publicar").should("not.exist");
 
     cy.contains("li", title).contains("a", title).click();
@@ -55,8 +55,8 @@ describe("Tareas: crear, publicar, entregar y revisar", () => {
       cy.loginAs("teacher");
       cy.visit(`/assignments/${assignmentId}`);
       cy.contains("h2", "Entregas de alumnos").should("be.visible");
-      cy.get("table tbody tr").first().should("contain.text", "submitted");
-      cy.get("table tbody tr").first().contains("button", "Ver").click();
+      cy.get("table tbody tr").first().should("contain.text", "Entregado");
+      cy.get("table tbody tr").first().find('button[aria-label="Ver archivos"]').click();
       cy.contains("Esta entrega no tiene archivos adjuntos.").should("be.visible");
     });
   });

@@ -13,9 +13,11 @@ describe("Cursos", () => {
     cy.loginAs("teacher");
     cy.visit("/courses");
     cy.contains("h1", "Cursos").should("be.visible");
-    cy.get(courseLinkSelector).first().should("be.visible").and("contain.text", "Activo").click();
+    cy.get(courseLinkSelector).first().should("be.visible").and("contain.text", "Abrir curso").click();
     cy.location("pathname").should("match", /\/courses\/[\w-]+$/);
-    cy.contains("h1", "Tareas del curso").should("be.visible");
+    cy.get("h1").should("be.visible");
+    cy.contains('[role="tab"][aria-selected="true"]', "Tareas");
+    cy.contains("h2", "Tareas del curso").should("be.visible");
   });
 
   it("el alumno ve el mismo curso en el que está matriculado", () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
@@ -30,6 +30,7 @@ import {
   formatTimeOnly,
 } from "../lib/dates";
 import {
+  CalendarIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -75,26 +76,30 @@ type TabKey =
   | "mensajes"
   | "evaluaciones"
   | "notas"
+  | "estudiantes"
   | "asistencia"
   | "conducta";
+// Orden por frecuencia de uso: lo académico primero (tareas, evaluaciones, notas),
+// luego material y comunicación. Las claves se mantienen (son la URL ?tab=...,
+// enlazada desde notificaciones y otras pantallas); solo cambian las etiquetas.
 const TABS: { key: TabKey; label: string }[] = [
   { key: "tareas", label: "Tareas" },
-  { key: "recursos", label: "Recursos" },
-  { key: "calendario", label: "Calendario" },
-  { key: "posts", label: "Posts" },
-  { key: "mensajes", label: "Mensajes del grupo" },
   { key: "evaluaciones", label: "Evaluaciones" },
   { key: "notas", label: "Notas" },
+  { key: "recursos", label: "Recursos" },
+  { key: "calendario", label: "Calendario" },
+  { key: "posts", label: "Publicaciones" },
+  { key: "mensajes", label: "Mensajes" },
 ];
-// La pestaña de asistencia requiere `attendance:manage` (sección "Asistencia por
-// clase", docs/MEJORAS_PENDIENTES.md): solo tiene sentido para quien administra el
-// curso, nunca para alumno/tutor — su historial se consulta en la ficha del
-// alumno (StudentReportsSection), no acá.
-const STAFF_TABS: { key: TabKey; label: string }[] = [
-  ...TABS,
+// Gestión del grupo: solo para quien administra el curso (estudiantes,
+// asistencia y conducta requieren permisos de personal en el backend); alumno y
+// tutor consultan su propio historial en la ficha del alumno.
+const STAFF_ONLY_TABS: { key: TabKey; label: string }[] = [
+  { key: "estudiantes", label: "Estudiantes" },
   { key: "asistencia", label: "Asistencia" },
   { key: "conducta", label: "Conducta" },
 ];
+const STAFF_TABS = [...TABS, ...STAFF_ONLY_TABS];
 
 // max_score se mantiene como string en el formulario (los inputs HTML son texto) y
 // se convierte a número solo al enviar; evita el desajuste de tipos input/output de
@@ -135,6 +140,16 @@ export function CourseDetailPage() {
     queryFn: async () => (await apiClient.get("/me/permissions")).data,
   });
   const canManageCourse = permissions?.permissions.includes("academics:manage") ?? false;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Mismo queryKey que CourseStudentsSection: el contador de la pestaña
+  // "Estudiantes" reutiliza esa consulta en caché en vez de pedirla dos veces.
+  const { data: courseStudents } = useQuery<CourseStudent[]>({
+    queryKey: ["courses", courseId, "students"],
+    queryFn: async () => (await apiClient.get(`/courses/${courseId}/students`)).data,
+    enabled: Boolean(courseId && isStaff),
+  });
+  const studentCount = courseStudents?.length;
 
   const { data, isLoading, error } = useQuery<Assignment[]>({
     queryKey: ["courses", courseId, "assignments"],
@@ -174,44 +189,117 @@ export function CourseDetailPage() {
     },
   });
 
-  return (
-    <div className="space-y-4">
-      {courseId && <CourseNameHeader courseId={courseId} isStaff={isStaff} />}
-      {courseId && canManageCourse && <CourseSettingsPanel key={`settings-${courseId}`} courseId={courseId} />}
-      {isStaff && courseId && <CourseStudentsSection key={`students-${courseId}`} courseId={courseId} />}
+  const visibleTabs = isStaff ? STAFF_TABS : TABS;
+  const activeTab: TabKey = visibleTabs.some((t) => t.key === tab) ? tab : "tareas";
 
-      <div className="flex flex-wrap gap-1 border-b border-brand-100" role="tablist">
-        {(isStaff ? STAFF_TABS : TABS).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setSearchParams({ tab: t.key })}
-            className={`focus-ring rounded-t-md px-3 py-2 text-sm font-medium ${
-              tab === t.key
-                ? "border-b-2 border-brand-600 text-brand-900"
-                : "text-brand-700 hover:text-brand-900"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+  function selectTab(key: TabKey, focus = false) {
+    setSearchParams({ tab: key });
+    if (focus) document.getElementById(`course-tab-${key}`)?.focus();
+  }
+
+  // Flechas izquierda/derecha, Inicio y Fin mueven entre pestañas (patrón ARIA de tabs).
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const index = visibleTabs.findIndex((t) => t.key === activeTab);
+    const last = visibleTabs.length - 1;
+    const next =
+      event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
+      : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? last
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    selectTab(visibleTabs[next].key, true);
+  }
+
+  return (
+    <div className="space-y-5">
+      {courseId && (
+        <CourseNameHeader
+          courseId={courseId}
+          isStaff={isStaff}
+          canManageCourse={canManageCourse}
+          settingsOpen={settingsOpen}
+          onToggleSettings={() => setSettingsOpen((open) => !open)}
+        />
+      )}
+      {courseId && canManageCourse && settingsOpen && (
+        <CourseSettingsPanel
+          key={`settings-${courseId}`}
+          courseId={courseId}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div
+          role="tablist"
+          aria-label="Secciones del curso"
+          className="flex min-w-max items-end gap-1 border-b border-brand-100"
+        >
+          {visibleTabs.map((t) => {
+            const selected = activeTab === t.key;
+            const firstStaffTab = isStaff && t.key === STAFF_ONLY_TABS[0].key;
+            return (
+              <div key={t.key} className="flex items-end">
+                {firstStaffTab && (
+                  <span aria-hidden="true" className="mx-2 mb-2.5 h-5 w-px bg-brand-200" />
+                )}
+                <button
+                  id={`course-tab-${t.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls="course-tabpanel"
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => selectTab(t.key)}
+                  onKeyDown={onTabKeyDown}
+                  className={`focus-ring -mb-px inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-t-lg border-b-2 px-3 focus-visible:ring-inset focus-visible:ring-offset-0 text-sm font-medium transition-colors ${
+                    selected
+                      ? "border-brand-700 text-brand-900"
+                      : "border-transparent text-brand-700 hover:border-brand-200 hover:text-brand-900"
+                  }`}
+                >
+                  {t.label}
+                  {t.key === "estudiantes" && studentCount !== undefined && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-xs font-semibold ${
+                        selected ? "bg-brand-800 text-white" : "bg-brand-100 text-brand-800"
+                      }`}
+                    >
+                      {studentCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {tab === "recursos" && courseId && (
+      <div
+        id="course-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`course-tab-${activeTab}`}
+        className="space-y-4"
+      >
+      {activeTab === "estudiantes" && courseId && isStaff && (
+        <CourseStudentsSection key={`students-${courseId}`} courseId={courseId} />
+      )}
+
+      {activeTab === "recursos" && courseId && (
         <CourseResourcesSection key={`resources-${courseId}`} courseId={courseId} isStaff={isStaff} />
       )}
 
-      {tab === "calendario" && courseId && (
+      {activeTab === "calendario" && courseId && (
         <CourseCalendarSection courseId={courseId} isStaff={isStaff} assignments={data ?? []} />
       )}
 
-      {tab === "posts" && courseId && (
+      {activeTab === "posts" && courseId && (
         <CoursePostsSection courseId={courseId} isStaff={isStaff} />
       )}
 
-      {tab === "mensajes" && courseId && activeSchoolId && me && (
+      {activeTab === "mensajes" && courseId && activeSchoolId && me && (
         <MessageThread
           key={`${activeSchoolId}:${courseId}:${me.id}`}
           title="Mensajes del grupo"
@@ -222,32 +310,45 @@ export function CourseDetailPage() {
         />
       )}
 
-      {tab === "evaluaciones" && courseId && (
+      {activeTab === "evaluaciones" && courseId && (
         <EvaluationsSection courseId={courseId} isStaff={isStaff} />
       )}
 
-      {tab === "notas" && courseId && <CourseGradesSection courseId={courseId} />}
+      {activeTab === "notas" && courseId && <CourseGradesSection courseId={courseId} />}
 
-      {tab === "conducta" && courseId && isStaff && (
+      {activeTab === "conducta" && courseId && isStaff && (
         <ConductSection key={`conduct-${courseId}`} courseId={courseId} />
       )}
 
-      {tab === "asistencia" && courseId && isStaff && (
+      {activeTab === "asistencia" && courseId && isStaff && (
         <AttendanceSection key={`attendance-${courseId}`} courseId={courseId} />
       )}
 
-      {tab === "tareas" && (
+      {activeTab === "tareas" && (
         <>
-          <div className="flex items-center justify-between">
-            <h1 className="font-display text-xl font-semibold text-brand-900">
-              Tareas del curso
-            </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-brand-900">Tareas del curso</h2>
+              {data && data.length > 0 && (
+                <p className="text-sm text-brand-700">
+                  {data.length === 1 ? "1 tarea" : `${data.length} tareas`}
+                  {isStaff && data.some((a) => a.status === "draft") &&
+                    ` · ${data.filter((a) => a.status === "draft").length} en borrador`}
+                </p>
+              )}
+            </div>
             {isStaff && (
               <button
-                className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+                type="button"
+                aria-expanded={showForm}
+                className={
+                  showForm
+                    ? "focus-ring inline-flex min-h-11 items-center rounded-full border border-brand-200 bg-white px-5 text-sm font-medium text-brand-800 hover:bg-brand-50"
+                    : "focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900"
+                }
                 onClick={() => setShowForm((v) => !v)}
               >
-                {showForm ? "Cancelar" : "Nueva tarea"}
+                {showForm ? "Cancelar" : "+ Nueva tarea"}
               </button>
             )}
           </div>
@@ -255,23 +356,23 @@ export function CourseDetailPage() {
           {isStaff && showForm && (
             <form
               onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-              className="rounded-xl border border-brand-100 bg-white p-4"
+              className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5"
               noValidate
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-600" htmlFor="title">
+                  <label className="mb-1 block text-sm font-medium text-brand-800" htmlFor="title">
                     Título
                   </label>
                   <input
                     id="title"
-                    className="focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className="focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm text-brand-900"
                     {...register("title")}
                   />
-                  {errors.title && <p className="text-sm text-red-600">{errors.title.message}</p>}
+                  {errors.title && <p role="alert" className="mt-1 text-sm text-red-700">{errors.title.message}</p>}
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-600" htmlFor="due_at">
+                  <label className="mb-1 block text-sm font-medium text-brand-800" htmlFor="due_at">
                     Fecha límite
                   </label>
                   <Controller
@@ -279,7 +380,7 @@ export function CourseDetailPage() {
                     control={control}
                     render={({ field }) => {
                       const [date = "", time = ""] = (field.value ?? "").split("T");
-                      const dateTimeClass = "focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm";
+                      const dateTimeClass = "focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm text-brand-900";
                       return (
                         <div className="flex flex-wrap gap-2">
                           <div className="min-w-36 flex-1">
@@ -306,11 +407,11 @@ export function CourseDetailPage() {
                       );
                     }}
                   />
-                  {errors.due_at && <p className="text-sm text-red-600">{errors.due_at.message}</p>}
+                  {errors.due_at && <p role="alert" className="mt-1 text-sm text-red-700">{errors.due_at.message}</p>}
                 </div>
                 <div>
                   <label
-                    className="mb-1 block text-sm font-medium text-slate-600"
+                    className="mb-1 block text-sm font-medium text-brand-800"
                     htmlFor="max_score"
                   >
                     Puntaje máximo
@@ -320,29 +421,29 @@ export function CourseDetailPage() {
                     type="number"
                     step="0.01"
                     defaultValue={100}
-                    className="focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className="focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm text-brand-900"
                     {...register("max_score")}
                   />
                   {errors.max_score && (
-                    <p className="text-sm text-red-600">{errors.max_score.message}</p>
+                    <p role="alert" className="mt-1 text-sm text-red-700">{errors.max_score.message}</p>
                   )}
                 </div>
-                <div className="flex items-end gap-2">
-                  <input id="allow_late" type="checkbox" {...register("allow_late")} />
-                  <label htmlFor="allow_late" className="text-sm text-slate-600">
+                <div className="flex min-h-11 items-end gap-2">
+                  <input id="allow_late" type="checkbox" className="focus-ring size-4 accent-brand-700" {...register("allow_late")} />
+                  <label htmlFor="allow_late" className="text-sm text-brand-800">
                     Admite entregas tardías
                   </label>
                 </div>
                 <div className="sm:col-span-2">
                   <label
-                    className="mb-1 block text-sm font-medium text-slate-600"
+                    className="mb-1 block text-sm font-medium text-brand-800"
                     htmlFor="instructions"
                   >
                     Instrucciones
                   </label>
                   <textarea
                     id="instructions"
-                    className="focus-ring w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className="focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm text-brand-900"
                     rows={3}
                     {...register("instructions")}
                   />
@@ -352,14 +453,14 @@ export function CourseDetailPage() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="focus-ring mt-3 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                className="focus-ring mt-4 inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
               >
                 Guardar borrador
               </button>
             </form>
           )}
 
-          {isLoading && <LoadingState />}
+          {isLoading && <LoadingState label="Cargando tareas…" />}
           {error && <ErrorState error={error} />}
           {data && data.length === 0 && (
             <EmptyState
@@ -372,7 +473,7 @@ export function CourseDetailPage() {
               {data.map((assignment) => (
                 <li
                   key={assignment.id}
-                  className="relative flex items-center justify-between rounded-xl border border-brand-100 bg-white p-4 transition hover:border-brand-300 hover:shadow-md"
+                  className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-100 bg-white p-4 shadow-sm transition hover:border-brand-300 hover:shadow-md motion-reduce:transition-none"
                 >
                   <Link
                     to={`/assignments/${assignment.id}?courseId=${courseId}`}
@@ -383,18 +484,21 @@ export function CourseDetailPage() {
                   <div className="relative z-10">
                     <Link
                       to={`/assignments/${assignment.id}?courseId=${courseId}`}
-                      className="focus-ring font-display font-medium text-brand-900 hover:underline"
+                      className="focus-ring rounded font-display font-semibold text-brand-900 hover:underline"
                     >
                       {assignment.title}
                     </Link>
-                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-brand-700">
                       <span>Vence {formatDateTime(assignment.due_at)}</span>
-                      <StatusBadge status={assignment.status} />
+                      <DueHint dueAt={assignment.due_at} />
+                      {isStaff && <StatusBadge status={assignment.status} />}
                     </p>
                   </div>
                   {isStaff && assignment.status === "draft" && (
                     <button
-                      className="focus-ring relative z-10 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100"
+                      type="button"
+                      disabled={publishMutation.isPending}
+                      className="focus-ring relative z-10 inline-flex min-h-11 items-center rounded-full border border-brand-200 bg-white px-4 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-60"
                       onClick={() => publishMutation.mutate(assignment.id)}
                     >
                       Publicar
@@ -406,7 +510,29 @@ export function CourseDetailPage() {
           )}
         </>
       )}
+      </div>
     </div>
+  );
+}
+
+// Cuánto falta (o cuánto pasó) para el vencimiento, en días: complementa la
+// fecha exacta para que se lea de un vistazo qué es urgente.
+function DueHint({ dueAt }: { dueAt: string }) {
+  const [now] = useState(() => Date.now());
+  const days = Math.ceil((new Date(dueAt).getTime() - now) / 86_400_000);
+  if (days < 0) {
+    return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">Venció</span>;
+  }
+  const label = days === 0 ? "Vence hoy" : days === 1 ? "Vence mañana" : `En ${days} días`;
+  const urgent = days <= 2;
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+        urgent ? "bg-amber-100 text-amber-900" : "bg-brand-50 text-brand-800 ring-1 ring-inset ring-brand-100"
+      }`}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -414,7 +540,40 @@ export function CourseDetailPage() {
 // pueden ponerlo/corregirlo (PATCH /courses/:id/name, sección 6, ver
 // academics/service.py::require_course_staff_access) — nunca el PATCH genérico del
 // curso, que también mueve sección/materia/año y es solo de academics:manage.
-function CourseNameHeader({ courseId, isStaff }: { courseId: string; isStaff: boolean }) {
+const MODALITY_LABELS: Record<Course["modality"], string> = {
+  presencial: "Presencial",
+  virtual: "Virtual",
+  mixto: "Mixto",
+};
+const WEEKDAY_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+function splitCourseLabel(name: string | null): { title: string; subtitle: string | null } {
+  if (!name) return { title: "Curso sin nombre asignado", subtitle: null };
+  const [title, ...rest] = name.split(" · ");
+  return { title, subtitle: rest.length ? rest.join(" · ") : null };
+}
+
+function HeaderChip({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-800 ring-1 ring-inset ring-brand-100">
+      {children}
+    </span>
+  );
+}
+
+function CourseNameHeader({
+  courseId,
+  isStaff,
+  canManageCourse,
+  settingsOpen,
+  onToggleSettings,
+}: {
+  courseId: string;
+  isStaff: boolean;
+  canManageCourse: boolean;
+  settingsOpen: boolean;
+  onToggleSettings: () => void;
+}) {
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -422,6 +581,10 @@ function CourseNameHeader({ courseId, isStaff }: { courseId: string; isStaff: bo
   const { data: course, isLoading, error } = useQuery<Course>({
     queryKey: ["courses", courseId],
     queryFn: async () => (await apiClient.get(`/courses/${courseId}`)).data,
+  });
+  const schedule = useQuery<CourseScheduleSlot[]>({
+    queryKey: ["courses", courseId, "schedule"],
+    queryFn: async () => (await apiClient.get(`/courses/${courseId}/schedule`)).data,
   });
 
   const renameMutation = useMutation({
@@ -434,69 +597,135 @@ function CourseNameHeader({ courseId, isStaff }: { courseId: string; isStaff: bo
     },
   });
 
-  if (isLoading) return <LoadingState label="Cargando curso…" />;
+  if (isLoading) {
+    return (
+      <div role="status" aria-label="Cargando curso…" className="space-y-3">
+        <div className="h-4 w-48 animate-pulse rounded bg-brand-100 motion-reduce:animate-none" />
+        <div className="h-28 animate-pulse rounded-2xl border border-brand-100 bg-white motion-reduce:animate-none" />
+      </div>
+    );
+  }
   if (error) return <ErrorState error={error} />;
   if (!course) return null;
 
   const label = course.name ?? "Curso sin nombre asignado";
+  const { title, subtitle } = splitCourseLabel(course.name);
+  const slots = [...(schedule.data ?? [])].sort(
+    (a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time),
+  );
+  const outlineButton =
+    "focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-full border border-brand-200 bg-white px-4 text-sm font-medium text-brand-800 hover:bg-brand-50";
 
   return (
-    <div>
+    <div className="space-y-3">
       <Breadcrumbs items={[{ label: "Cursos", to: "/courses" }, { label }]} />
-      <div className="rounded-xl border border-brand-100 bg-white p-4">
+      <header className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm sm:p-6">
         {isEditing ? (
           <form
-            className="flex flex-wrap items-center gap-2"
+            className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (nameDraft.trim()) renameMutation.mutate(nameDraft);
             }}
           >
-            <input
-              autoFocus
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              className="focus-ring flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
-            />
-            <button
-              type="submit"
-              disabled={renameMutation.isPending}
-              className="focus-ring rounded-md bg-brand-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-            >
-              Guardar
-            </button>
-            <button
-              type="button"
-              className="focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100"
-              onClick={() => setIsEditing(false)}
-            >
-              Cancelar
-            </button>
+            <label htmlFor="course-name-input" className="block text-sm font-medium text-brand-800">
+              Nombre del curso
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="course-name-input"
+                autoFocus
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setIsEditing(false);
+                }}
+                className="focus-ring min-h-11 min-w-0 flex-1 rounded-xl border border-brand-200 px-3 text-base text-brand-900"
+              />
+              <button
+                type="submit"
+                disabled={renameMutation.isPending || !nameDraft.trim()}
+                className="focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
+              >
+                {renameMutation.isPending ? "Guardando…" : "Guardar"}
+              </button>
+              <button type="button" className={outlineButton} onClick={() => setIsEditing(false)}>
+                Cancelar
+              </button>
+            </div>
+            <p className="text-xs text-brand-600">Usa el formato «Materia · Sección», p. ej. «Matemática · 1.° A».</p>
           </form>
         ) : (
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl font-semibold text-brand-900">{label}</h1>
-              <StatusBadge status={course.status} />
-            </div>
-            {isStaff && (
-              <button
-                type="button"
-                title="Cambiar nombre"
-                aria-label="Cambiar nombre del curso"
-                className="focus-ring rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-100"
-                onClick={() => {
-                  setNameDraft(course.name ?? "");
-                  setIsEditing(true);
-                }}
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <div className="flex min-w-0 items-start gap-4">
+              <span
+                aria-hidden="true"
+                className="hidden size-14 shrink-0 items-center justify-center rounded-2xl bg-brand-800 font-display text-2xl font-bold text-white sm:flex"
               >
-                <PencilIcon />
-              </button>
+                {title.charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-2xl font-bold leading-tight text-brand-900 sm:text-3xl">
+                    {title}
+                  </h1>
+                  {course.status !== "active" && <StatusBadge status={course.status} />}
+                </div>
+                {subtitle && <p className="mt-0.5 text-base font-medium text-brand-700">{subtitle}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <HeaderChip>
+                    <CalendarIcon className="size-3.5" />
+                    {formatDateOnly(course.starts_on)} – {formatDateOnly(course.ends_on)}
+                  </HeaderChip>
+                  <HeaderChip>{MODALITY_LABELS[course.modality] ?? course.modality}</HeaderChip>
+                  {slots.map((slot) => (
+                    <HeaderChip key={slot.id}>
+                      <span className="font-semibold">{WEEKDAY_SHORT[slot.weekday] ?? ""}</span>
+                      {formatTimeOnly(slot.start_time)}–{formatTimeOnly(slot.end_time)}
+                      {slot.location && <span className="text-brand-600">· {slot.location}</span>}
+                    </HeaderChip>
+                  ))}
+                  {isStaff && schedule.isSuccess && slots.length === 0 && (
+                    <HeaderChip>Sin horario definido</HeaderChip>
+                  )}
+                </div>
+              </div>
+            </div>
+            {(isStaff || canManageCourse) && (
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {isStaff && (
+                  <button
+                    type="button"
+                    className={outlineButton}
+                    onClick={() => {
+                      setNameDraft(course.name ?? "");
+                      setIsEditing(true);
+                    }}
+                  >
+                    <PencilIcon className="size-4" />
+                    Cambiar nombre
+                  </button>
+                )}
+                {canManageCourse && (
+                  <button
+                    type="button"
+                    aria-expanded={settingsOpen}
+                    className={
+                      settingsOpen
+                        ? "focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-4 text-sm font-semibold text-white hover:bg-brand-900"
+                        : outlineButton
+                    }
+                    onClick={onToggleSettings}
+                  >
+                    Opciones del curso
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
         {renameMutation.isError && <ErrorState error={renameMutation.error} />}
-      </div>
+      </header>
     </div>
   );
 }
@@ -566,12 +795,24 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
       : student.student_number;
 
   return (
-    <section className="rounded-xl border border-brand-100 bg-white p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-brand-900">Estudiantes inscritos</h2>
+    <section className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-brand-900">Estudiantes inscritos</h2>
+          {!!data?.length && (
+            <p className="text-sm text-brand-700">
+              {data.length === 1 ? "1 estudiante" : `${data.length} estudiantes`}
+            </p>
+          )}
+        </div>
         <button
           type="button"
-          className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
+          aria-expanded={isEnrolling}
+          className={
+            isEnrolling
+              ? "focus-ring inline-flex min-h-11 items-center rounded-full border border-brand-200 bg-white px-5 text-sm font-medium text-brand-800 hover:bg-brand-50"
+              : "focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900"
+          }
           onClick={() => setIsEnrolling((v) => !v)}
         >
           {isEnrolling ? "Cancelar" : "Inscribir alumno"}
@@ -580,7 +821,7 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
 
       {isEnrolling && (
         <form
-          className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-slate-50 p-3"
+          className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-brand-50 p-3 ring-1 ring-inset ring-brand-100"
           onSubmit={(e) => {
             e.preventDefault();
             if (selectedStudentId) enrollMutation.mutate(selectedStudentId);
@@ -589,7 +830,7 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
           {candidates.isLoading && <LoadingState label="Cargando alumnos…" />}
           {candidates.error && <ErrorState error={candidates.error} />}
           {candidates.data && candidates.data.length === 0 && (
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-brand-700">
               No hay alumnos del colegio pendientes de inscribir en este curso.
             </p>
           )}
@@ -598,7 +839,8 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
               <select
                 value={selectedStudentId}
                 onChange={(e) => setSelectedStudentId(e.target.value)}
-                className="focus-ring flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+                aria-label="Alumno a inscribir"
+                className="focus-ring min-h-11 min-w-0 flex-1 rounded-xl border border-brand-100 bg-white px-3 text-sm text-brand-900"
               >
                 <option value="">Selecciona un alumno…</option>
                 {candidates.data.map((student) => (
@@ -610,7 +852,7 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
               <button
                 type="submit"
                 disabled={!selectedStudentId || enrollMutation.isPending}
-                className="focus-ring rounded-md bg-brand-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                className="focus-ring inline-flex min-h-11 items-center rounded-full bg-brand-800 px-5 text-sm font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
               >
                 Inscribir
               </button>
@@ -635,11 +877,11 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
           placeholder="Buscar por nombre o matrícula…"
           value={studentSearch}
           onChange={(event) => setStudentSearch(event.target.value)}
-          className="focus-ring mb-3 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm sm:max-w-xs"
+          className="focus-ring mb-4 min-h-11 w-full rounded-xl border border-brand-100 bg-brand-50/50 px-3 text-sm text-brand-900 placeholder:text-brand-400 focus:bg-white sm:max-w-sm"
         />
       )}
       {!!data?.length && visibleStudents.length === 0 && (
-        <p role="status" className="text-sm text-slate-600">No se encontraron estudiantes.</p>
+        <p role="status" className="text-sm text-brand-700">No se encontraron estudiantes.</p>
       )}
       {visibleStudents.length > 0 && (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
@@ -660,7 +902,7 @@ function CourseStudentsSection({ courseId }: { courseId: string }) {
                     <p className="truncate font-display text-sm font-medium text-brand-900">
                       {name}
                     </p>
-                    <p className="truncate text-xs text-slate-500">
+                    <p className="truncate text-xs text-brand-600">
                       Matrícula {student.student_number}
                     </p>
                   </div>

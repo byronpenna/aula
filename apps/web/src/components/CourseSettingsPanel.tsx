@@ -19,9 +19,9 @@ import { DatePicker } from "./DatePicker";
 // CourseDetailPage.tsx), igual permiso que ya protege estos endpoints en el
 // backend.
 
-const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
+const inputClass = "focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 text-sm text-brand-900";
 const actionBtn =
-  "focus-ring rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100";
+  "focus-ring inline-flex min-h-9 items-center rounded-full border border-brand-200 bg-white px-3 text-xs font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-60";
 
 const COURSE_MODALITY_LABELS: Record<CourseModality, string> = {
   virtual: "Virtual",
@@ -42,7 +42,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
+      <span className="mb-1 block text-xs font-medium text-brand-700">{label}</span>
       {children}
       {error && <span className="mt-0.5 block text-xs text-red-600">{error}</span>}
     </label>
@@ -61,30 +61,41 @@ const courseEditSchema = z
   });
 type CourseEditForm = z.infer<typeof courseEditSchema>;
 
-export function CourseSettingsPanel({ courseId }: { courseId: string }) {
-  const [expanded, setExpanded] = useState(false);
-
+// Lo abre el botón "Opciones del curso" del encabezado (CourseDetailPage.tsx):
+// el panel no tiene su propio botón de abrir para que haya un solo lugar donde
+// editar el curso.
+export function CourseSettingsPanel({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const { data: course, isLoading, error } = useQuery<Course>({
     queryKey: ["courses", courseId],
     queryFn: async () => (await apiClient.get(`/courses/${courseId}`)).data,
   });
 
   return (
-    <div className="rounded-xl border border-brand-100 bg-white p-4">
+    <section
+      aria-labelledby="course-settings-title"
+      className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5"
+    >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-brand-900">Opciones del curso</h2>
-        <button type="button" onClick={() => setExpanded((v) => !v)} className={actionBtn}>
-          {expanded ? "Cerrar" : "Editar"}
+        <div>
+          <h2 id="course-settings-title" className="font-display text-base font-semibold text-brand-900">
+            Opciones del curso
+          </h2>
+          <p className="text-sm text-brand-700">Fechas, modalidad, horario y docentes asignados.</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="focus-ring inline-flex min-h-11 items-center rounded-full border border-brand-200 bg-white px-4 text-sm font-medium text-brand-800 hover:bg-brand-50"
+        >
+          Cerrar
         </button>
       </div>
-      {expanded && (
-        <div className="mt-3 border-t border-slate-100 pt-3">
-          {isLoading && <LoadingState label="Cargando curso…" />}
-          {error && <ErrorState error={error} />}
-          {course && <CourseSettingsForm course={course} />}
-        </div>
-      )}
-    </div>
+      <div className="mt-4 border-t border-brand-50 pt-4">
+        {isLoading && <LoadingState label="Cargando curso…" />}
+        {error && <ErrorState error={error} />}
+        {course && <CourseSettingsForm course={course} />}
+      </div>
+    </section>
   );
 }
 
@@ -190,7 +201,7 @@ function CourseSettingsForm({ course }: { course: Course }) {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className="focus-ring inline-flex min-h-9 items-center rounded-full bg-brand-800 px-4 text-xs font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
           >
             Guardar
           </button>
@@ -219,9 +230,9 @@ function CourseSettingsForm({ course }: { course: Course }) {
         <CourseScheduleEditor courseId={course.id} modality={course.modality} />
       )}
 
-      <div className="border-t border-slate-100 pt-3">
+      <div className="border-t border-brand-50 pt-3">
         <p className="mb-1 text-xs font-medium text-brand-700">Docente(s) encargado(s)</p>
-        <p className="mb-2 text-sm text-slate-700">
+        <p className="mb-2 text-sm text-brand-800">
           {assignedTeachers.length > 0 ? (
             assignedTeachers.map((t) => t.display_name).join(", ")
           ) : (
@@ -276,7 +287,7 @@ function CourseScheduleEditor({
   });
 
   return (
-    <div className="border-t border-slate-100 pt-3">
+    <div className="border-t border-brand-50 pt-3">
       <p className="mb-1 text-xs font-medium text-brand-700">
         Horario de clases {modality === "mixto" && "(franjas presenciales)"}
       </p>
@@ -335,7 +346,7 @@ function CourseScheduleForm({
 
   return (
     <div>
-      {slots.length === 0 && <p className="mb-2 text-xs text-slate-500">Sin franjas todavía.</p>}
+      {slots.length === 0 && <p className="mb-2 text-xs text-brand-600">Sin franjas todavía.</p>}
       <div className="space-y-2">
         {slots.map((slot, index) => (
           <div key={index} className="flex flex-wrap items-end gap-2">
@@ -389,7 +400,7 @@ function CourseScheduleForm({
           type="button"
           disabled={saveMutation.isPending}
           onClick={() => saveMutation.mutate()}
-          className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          className="focus-ring inline-flex min-h-9 items-center rounded-full bg-brand-800 px-4 text-xs font-semibold text-white hover:bg-brand-900 disabled:opacity-60"
         >
           Guardar horario
         </button>
