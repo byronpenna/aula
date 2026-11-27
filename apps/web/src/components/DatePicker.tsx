@@ -234,6 +234,9 @@ export function DatePicker({
           <DayPicker
             className="aula-calendar"
             mode="single"
+            // Tocar el día ya elegido no lo borra (para eso está "Quitar fecha"):
+            // sin `required`, react-day-picker lo deselecciona y la fecha se pierde.
+            required
             autoFocus
             locale={es}
             weekStartsOn={1}
