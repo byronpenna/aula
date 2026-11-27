@@ -28,8 +28,11 @@ from app.modules.academics.schemas import (
     AcademicYearCreate,
     AcademicYearOut,
     AcademicYearUpdate,
+    CourseBatchEnrollOut,
     CourseCreate,
+    CourseEnrollableStudentOut,
     CourseEnrollStudent,
+    CourseEnrollStudents,
     CourseOut,
     CourseRename,
     CourseScheduleSet,
@@ -487,25 +490,57 @@ def rename_course(
     return _course_out(db, course)
 
 
-@router.get("/courses/{course_id}/enrollable-students", response_model=list[CourseStudentOut])
+@router.get(
+    "/courses/{course_id}/enrollable-students", response_model=list[CourseEnrollableStudentOut]
+)
 def list_enrollable_students(
     course_id: uuid.UUID,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     current: CurrentMembership = Depends(require_permission(COURSE_READ)),
-) -> list[CourseStudentOut]:
-    """Candidatos para el selector de "Inscribir alumno" (sección 6): alumnado del
-    colegio que todavía no está en este curso."""
+) -> list[CourseEnrollableStudentOut]:
+    """Candidatos para "Inscribir alumnos" (sección 6): alumnado del colegio que
+    todavía no está en este curso, con su sección en el año del curso."""
     rows = academics_service.list_enrollable_students(db, current, user.id, course_id)
     return [
-        CourseStudentOut(
+        CourseEnrollableStudentOut(
             id=profile.id,
             student_number=profile.student_number,
             display_name=name,
             photo_file_id=profile.photo_file_id,
+            section_id=section_id,
+            section_label=section_label,
         )
-        for profile, name in rows
+        for profile, name, section_id, section_label in rows
     ]
+
+
+@router.post("/courses/{course_id}/students/batch", response_model=CourseBatchEnrollOut)
+def enroll_course_students(
+    course_id: uuid.UUID,
+    payload: CourseEnrollStudents,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(COURSE_READ)),
+) -> CourseBatchEnrollOut:
+    """Inscripción múltiple desde el curso, todo o nada (ver
+    academics_service.enroll_students_in_course)."""
+    enrolled, already = academics_service.enroll_students_in_course(
+        db, current, user.id, course_id, payload.student_ids, request.state.request_id
+    )
+    return CourseBatchEnrollOut(
+        enrolled=[
+            CourseStudentOut(
+                id=profile.id,
+                student_number=profile.student_number,
+                display_name=name,
+                photo_file_id=profile.photo_file_id,
+            )
+            for profile, name in enrolled
+        ],
+        already_enrolled=already,
+    )
 
 
 @router.post("/courses/{course_id}/students", response_model=CourseStudentOut)

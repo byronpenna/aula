@@ -4,7 +4,7 @@ import uuid
 from datetime import date, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 CourseModality = Literal["virtual", "presencial", "mixto"]
 
@@ -237,5 +237,20 @@ class CourseStudentOut(BaseModel):
     photo_file_id: uuid.UUID | None = None
 
 
+class CourseEnrollableStudentOut(CourseStudentOut):
+    # Sección del alumno en el año del curso (None si no tiene matrícula activa).
+    section_id: uuid.UUID | None = None
+    section_label: str | None = None
+
+
 class CourseEnrollStudent(BaseModel):
     student_id: uuid.UUID
+
+
+class CourseEnrollStudents(BaseModel):
+    student_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class CourseBatchEnrollOut(BaseModel):
+    enrolled: list[CourseStudentOut]
+    already_enrolled: int

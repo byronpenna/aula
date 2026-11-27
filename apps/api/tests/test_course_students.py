@@ -373,3 +373,91 @@ def test_student_and_guardian_cannot_enroll(db_session, client, unique_suffix):
         headers=f.auth_headers(student_user, school_id=school.id),
     )
     assert candidates_resp.status_code == 403
+
+
+def test_teacher_batch_enrolls_students_all_or_nothing(db_session, client, unique_suffix):
+    """Inscripción múltiple: todo o nada, cuenta aparte a los ya inscritos y la
+    lista de candidatos trae la sección del alumno en el año del curso."""
+    import uuid as _uuid
+
+    from app.modules.academics.models import Course, Subject
+    from app.modules.identity.models import StudentProfile
+
+    f.ensure_role_catalog(db_session)
+    school = f.create_school(db_session, f"Escuela {unique_suffix}")
+    structure = f.create_academic_structure(db_session, school)
+    teacher = f.create_user(db_session, display_name="Docente", cognito_sub=f"t-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=teacher, role_codes=["teacher"])
+    other_teacher = f.create_user(db_session, display_name="Otro", cognito_sub=f"o-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=other_teacher, role_codes=["teacher"])
+
+    # Curso destino: otra materia de la misma sección.
+    subject = Subject(school_id=school.id, code=f"B{unique_suffix}", name="Biología")
+    db_session.add(subject)
+    db_session.flush()
+    sgl = f.create_subject_grade_level(
+        db_session, school=school, year=structure["year"], subject=subject, grade=structure["grade"]
+    )
+    course = Course(
+        school_id=school.id,
+        section_id=structure["section"].id,
+        subject_grade_level_id=sgl.id,
+        academic_year_id=structure["year"].id,
+        starts_on=structure["year"].starts_on,
+        ends_on=structure["year"].ends_on,
+    )
+    db_session.add(course)
+    db_session.flush()
+    f.assign_teacher(db_session, school=school, course=course, teacher_user=teacher)
+
+    # Alumno ya matriculado en la sección (vía el curso base) y dos sin matrícula.
+    student_user = f.create_user(db_session, display_name="Ana", cognito_sub=f"s-{unique_suffix}")
+    f.add_membership(db_session, school=school, user=student_user, role_codes=["student"])
+    in_section = f.enroll_student(
+        db_session, school=school, structure=structure, student_user=student_user,
+        student_number=f"A-{unique_suffix}",
+    )["profile"]
+    loose = [
+        StudentProfile(school_id=school.id, user_id=None, student_number=f"L{i}-{unique_suffix}")
+        for i in range(2)
+    ]
+    db_session.add_all(loose)
+    db_session.commit()
+
+    headers = f.auth_headers(teacher, school_id=school.id)
+    url = f"/api/v1/courses/{course.id}"
+
+    candidates = {s["id"]: s for s in client.get(f"{url}/enrollable-students", headers=headers).json()}
+    assert candidates[str(in_section.id)]["section_id"] == str(structure["section"].id)
+    assert candidates[str(in_section.id)]["section_label"] == "Primero · A"
+    assert candidates[str(loose[0].id)]["section_label"] is None
+
+    # Todo o nada: un id inexistente no inscribe a nadie.
+    bad = client.post(
+        f"{url}/students/batch", headers=headers,
+        json={"student_ids": [str(loose[0].id), str(_uuid.uuid4())]},
+    )
+    assert bad.status_code == 404
+    assert client.get(f"{url}/students", headers=headers).json() == []
+
+    # Otro docente no administra el curso.
+    forbidden = client.post(
+        f"{url}/students/batch", headers=f.auth_headers(other_teacher, school_id=school.id),
+        json={"student_ids": [str(loose[0].id)]},
+    )
+    assert forbidden.status_code == 403
+
+    assert client.post(f"{url}/students/batch", headers=headers, json={"student_ids": []}).status_code == 422
+
+    ids = [str(in_section.id), str(loose[0].id), str(loose[1].id)]
+    ok = client.post(f"{url}/students/batch", headers=headers, json={"student_ids": ids})
+    assert ok.status_code == 200, ok.text
+    assert {s["id"] for s in ok.json()["enrolled"]} == set(ids)
+    assert ok.json()["already_enrolled"] == 0
+    roster = {s["id"] for s in client.get(f"{url}/students", headers=headers).json()}
+    assert roster == set(ids)
+
+    # Repetir (con duplicados) es idempotente: nada nuevo, todos ya inscritos.
+    again = client.post(f"{url}/students/batch", headers=headers, json={"student_ids": ids + ids[:1]})
+    assert again.status_code == 200
+    assert again.json() == {"enrolled": [], "already_enrolled": 3}

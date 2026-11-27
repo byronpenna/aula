@@ -243,6 +243,13 @@ def list_student_profiles(
 # --- Usuarios y roles (Fase 3) ---------------------------------------------
 
 
+def get_display_names(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, str | None]:
+    if not user_ids:
+        return {}
+    rows = db.execute(select(User.id, User.display_name).where(User.id.in_(user_ids)))
+    return {row[0]: row[1] for row in rows}
+
+
 def get_user(db: Session, user_id: uuid.UUID) -> User | None:
     return db.get(User, user_id)
 

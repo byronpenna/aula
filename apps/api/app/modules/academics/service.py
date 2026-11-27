@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentMembership
@@ -57,6 +58,7 @@ def _record_audit(
     target_type: str,
     target_id: str,
     request_id: str | None,
+    changes: dict | None = None,
 ) -> None:
     identity_service.record_audit_event(
         db,
@@ -65,6 +67,7 @@ def _record_audit(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        changes=changes,
         request_id=request_id,
     )
 
@@ -897,7 +900,77 @@ def list_enrollable_students(
     if course is None:
         raise NotFoundError("El curso indicado no existe en este colegio.")
     require_course_staff_access(db, current, user_id, course)
-    return academics_repo.list_students_not_in_course(db, current.school_id, course_id)
+    rows = academics_repo.list_students_not_in_course(db, current.school_id, course_id)
+    # Sección de cada candidato en el año del curso (matrícula activa), para que
+    # la UI pueda ofrecer "seleccionar los de esta sección" sin otra consulta.
+    student_ids = [profile.id for profile, _ in rows]
+    sections: dict[uuid.UUID, tuple[uuid.UUID, str]] = {}
+    if student_ids:
+        for student_id, section_id, section_name, grade_name in db.execute(
+            select(Enrollment.student_id, Section.id, Section.name, GradeLevel.name)
+            .join(Section, Section.id == Enrollment.section_id)
+            .join(GradeLevel, GradeLevel.id == Section.grade_level_id)
+            .where(
+                Enrollment.school_id == current.school_id,
+                Enrollment.academic_year_id == course.academic_year_id,
+                Enrollment.status == "active",
+                Enrollment.student_id.in_(student_ids),
+            )
+            .order_by(Enrollment.starts_on.desc())
+        ):
+            sections.setdefault(student_id, (section_id, f"{grade_name} · {section_name}"))
+    return [
+        (profile, name, *(sections.get(profile.id) or (None, None)))
+        for profile, name in rows
+    ]
+
+
+def _require_enrollable_course(
+    db: Session, current: CurrentMembership, user_id: uuid.UUID, course_id: uuid.UUID
+) -> Course:
+    course = academics_repo.get_course(db, current.school_id, course_id)
+    if course is None:
+        raise NotFoundError("El curso indicado no existe en este colegio.")
+    require_course_staff_access(db, current, user_id, course)
+
+    if course.status == "archived":
+        raise UnprocessableError("Este curso está archivado; no admite nuevas matrículas.")
+    if not academics_repo.course_has_active_teacher(db, course_id):
+        raise UnprocessableError(
+            "Este curso no tiene un docente encargado asignado; asigna uno antes de matricular alumnos."
+        )
+    return course
+
+
+def _enroll_in_course(db: Session, current: CurrentMembership, course: Course, student) -> bool:
+    """Inscribe un alumno ya validado en el curso, sin commit. Devuelve False si ya
+    estaba inscrito (idempotente). Si el alumno ya tiene matrícula en la
+    sección/año del curso la reutiliza en vez de crear otra."""
+    if academics_repo.is_student_enrolled_in_course(db, course.id, student.id):
+        return False
+    enrollment = academics_repo.find_enrollment(
+        db, current.school_id, student.id, course.section_id, course.academic_year_id
+    )
+    if enrollment is None:
+        enrollment = Enrollment(
+            school_id=current.school_id,
+            academic_year_id=course.academic_year_id,
+            student_id=student.id,
+            section_id=course.section_id,
+            starts_on=date.today(),
+        )
+        db.add(enrollment)
+        db.flush()
+    db.add(
+        CourseEnrollment(
+            school_id=current.school_id,
+            course_id=course.id,
+            student_id=student.id,
+            enrollment_id=enrollment.id,
+        )
+    )
+    db.flush()
+    return True
 
 
 def enroll_student_in_course(
@@ -914,47 +987,14 @@ def enroll_student_in_course(
     alumno ya tiene matrícula en la sección/año de este curso, la reutiliza en vez
     de crear otra (igual criterio que create_enrollment con CourseEnrollment:
     idempotente, nunca rompe por un alumno ya inscrito)."""
-    course = academics_repo.get_course(db, current.school_id, course_id)
-    if course is None:
-        raise NotFoundError("El curso indicado no existe en este colegio.")
-    require_course_staff_access(db, current, user_id, course)
-
-    if course.status == "archived":
-        raise UnprocessableError("Este curso está archivado; no admite nuevas matrículas.")
-    if not academics_repo.course_has_active_teacher(db, course_id):
-        raise UnprocessableError(
-            "Este curso no tiene un docente encargado asignado; asigna uno antes de matricular alumnos."
-        )
-
+    course = _require_enrollable_course(db, current, user_id, course_id)
     student = identity_repo.get_student_profile(db, student_id)
     if student is None or student.school_id != current.school_id:
         raise NotFoundError("El alumno indicado no existe en este colegio.")
 
     require_open_enrollment_year(db, current.school_id, course.academic_year_id, lock=True)
 
-    if not academics_repo.is_student_enrolled_in_course(db, course_id, student_id):
-        enrollment = academics_repo.find_enrollment(
-            db, current.school_id, student_id, course.section_id, course.academic_year_id
-        )
-        if enrollment is None:
-            enrollment = Enrollment(
-                school_id=current.school_id,
-                academic_year_id=course.academic_year_id,
-                student_id=student_id,
-                section_id=course.section_id,
-                starts_on=date.today(),
-            )
-            db.add(enrollment)
-            db.flush()
-
-        db.add(
-            CourseEnrollment(
-                school_id=current.school_id,
-                course_id=course_id,
-                student_id=student_id,
-                enrollment_id=enrollment.id,
-            )
-        )
+    if _enroll_in_course(db, current, course, student):
         _record_audit(
             db, current, action="course_enrollment.create", target_type="course",
             target_id=str(course_id), request_id=request_id,
@@ -964,6 +1004,56 @@ def enroll_student_in_course(
 
     display_name = identity_repo.get_user(db, student.user_id).display_name if student.user_id else None
     return student, display_name
+
+
+MAX_BATCH_ENROLLMENT = 200
+
+
+def enroll_students_in_course(
+    db: Session,
+    current: CurrentMembership,
+    user_id: uuid.UUID,
+    course_id: uuid.UUID,
+    student_ids: list[uuid.UUID],
+    request_id: str | None,
+) -> tuple[list[tuple], int]:
+    """Inscripción múltiple desde el curso: mismas reglas que
+    enroll_student_in_course, pero todo o nada en una sola transacción — si algún
+    alumno no existe en el colegio, no se inscribe ninguno. Los que ya estaban
+    inscritos se cuentan aparte y no rompen la operación. Devuelve los alumnos
+    inscritos (perfil, nombre) y cuántos ya estaban."""
+    unique_ids = list(dict.fromkeys(student_ids))
+    if not unique_ids:
+        raise UnprocessableError("Selecciona al menos un alumno.")
+    if len(unique_ids) > MAX_BATCH_ENROLLMENT:
+        raise UnprocessableError(
+            f"Puedes inscribir hasta {MAX_BATCH_ENROLLMENT} alumnos por operación."
+        )
+    course = _require_enrollable_course(db, current, user_id, course_id)
+
+    students = []
+    for student_id in unique_ids:
+        student = identity_repo.get_student_profile(db, student_id)
+        if student is None or student.school_id != current.school_id:
+            raise NotFoundError("Uno de los alumnos indicados no existe en este colegio.")
+        students.append(student)
+
+    require_open_enrollment_year(db, current.school_id, course.academic_year_id, lock=True)
+
+    enrolled = [student for student in students if _enroll_in_course(db, current, course, student)]
+    already = len(students) - len(enrolled)
+    if enrolled:
+        _record_audit(
+            db, current, action="course_enrollment.create_batch", target_type="course",
+            target_id=str(course_id), request_id=request_id,
+            changes={"student_ids": [str(student.id) for student in enrolled]},
+        )
+        db.commit()
+
+    names = identity_repo.get_display_names(db, [s.user_id for s in enrolled if s.user_id])
+    return [
+        (student, names.get(student.user_id) if student.user_id else None) for student in enrolled
+    ], already
 
 
 def rename_course(
