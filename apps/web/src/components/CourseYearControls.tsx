@@ -41,9 +41,9 @@ export function CourseYearControls({ state, showYearFilter = true }: {
     <div className="flex flex-wrap items-end gap-3">
       {showYearFilter && (
         <label className="w-full sm:w-56">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Filtrar por año académico</span>
+          <span className="mb-1 block text-xs font-medium text-brand-700">Año académico</span>
           <select
-            className="focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+            className="focus-ring min-h-11 w-full rounded-xl border border-brand-100 bg-white px-3 text-sm text-brand-900"
             value={state.yearId}
             onChange={(event) => state.setSelectedYear(event.target.value)}
           >
@@ -52,10 +52,10 @@ export function CourseYearControls({ state, showYearFilter = true }: {
           </select>
         </label>
       )}
-      <label className="flex items-center gap-1.5 py-2 text-xs font-medium text-slate-700">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-brand-800">
         <input
           type="checkbox"
-          className="focus-ring accent-brand-600"
+          className="focus-ring size-4 accent-brand-700"
           checked={state.groupByYear}
           onChange={(event) => state.setGroupByYear(event.target.checked)}
         />
