@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { DatePicker } from "../components/DatePicker";
 import { ReportNavigation } from "../components/ReportNavigation";
+import {
+  FilterPanel, FilterSelect, RefreshingHint, reportInputClass, reportLabelClass,
+} from "../components/ReportUi";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
+import { CalendarIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import { useAuth } from "../context/AuthContext";
 import { apiClient } from "../lib/apiClient";
 import { formatDateOnly } from "../lib/dates";
-import { defaultReportDates, useReportOptions, type ReportOption } from "../lib/reportFilters";
+import { defaultReportDates, useReportOptions } from "../lib/reportFilters";
 
 const labels = {
   overdue: "Tareas vencidas",
@@ -15,6 +19,13 @@ const labels = {
   low_grade: "Bajo rendimiento",
 };
 type Signal = keyof typeof labels;
+
+// Severidad visual por señal; el texto de la señal siempre acompaña al color.
+const SIGNAL_CLASSES: Record<Signal, string> = {
+  overdue: "bg-red-50 text-red-800 ring-red-200",
+  low_grade: "bg-orange-50 text-orange-800 ring-orange-200",
+  late: "bg-amber-50 text-amber-800 ring-amber-200",
+};
 
 interface FollowupCase {
   student_id: string;
@@ -40,10 +51,16 @@ interface FollowupReport {
   page_size: number;
 }
 
-const inputClass = "focus-ring mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm";
-const buttonClass = "focus-ring rounded-md border border-brand-200 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50";
-const linkClass = "focus-ring rounded font-medium text-brand-700 underline hover:text-brand-900";
+const pageButtonClass =
+  "focus-ring inline-flex min-h-10 items-center gap-1 rounded-full border border-brand-200 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50";
 const number = new Intl.NumberFormat("es-SV", { maximumFractionDigits: 1 });
+
+const THRESHOLDS = [
+  ["overdue_min", "Tareas vencidas (mínimo)", 1],
+  ["late_min", "Entregas tardías (mínimo)", 1],
+  ["grade_below", "Promedio inferior a (%)", 0],
+  ["grade_min_count", "Notas publicadas (mínimo)", 1],
+] as const;
 
 function defaultFilters() {
   return {
@@ -57,6 +74,11 @@ function defaultFilters() {
     grade_below: "70",
     grade_min_count: "1",
   };
+}
+type Filters = ReturnType<typeof defaultFilters>;
+
+function sameFilters(a: Filters, b: Filters) {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function EarlyFollowupPage() {
@@ -83,169 +105,218 @@ function SchoolFollowup({ schoolId, userId }: { schoolId: string; userId: string
     gcTime: 0,
   });
 
-  function change(name: keyof typeof draft, value: string) {
+  function change(name: keyof Filters, value: string) {
     setDraft((previous) => ({ ...previous, [name]: value }));
     setValidation("");
   }
 
-  const totalPages = report.data ? Math.ceil(report.data.total_cases / report.data.page_size) : 0;
+  const data = report.data;
+  const totalPages = data ? Math.ceil(data.total_cases / data.page_size) : 0;
+  const firstShown = data ? (data.page - 1) * data.page_size + 1 : 0;
+  const lastShown = data ? firstShown + data.cases.length - 1 : 0;
+  const thresholdSummary = `≥ ${draft.overdue_min} vencidas · ≥ ${draft.late_min} tardías · promedio < ${draft.grade_below} % con ≥ ${draft.grade_min_count} notas`;
 
   return (
-    <div className="space-y-4">
-      <h1 className="font-display text-2xl font-semibold text-brand-900">Reportería</h1>
+    <div className="space-y-6">
       <ReportNavigation />
-      <h2 className="font-display text-xl font-semibold text-brand-900">Seguimiento temprano</h2>
       {options.isLoading && <LoadingState label="Cargando filtros…" />}
       {options.isError && <ErrorState error={options.error} />}
       {options.data && (
-        <form className="space-y-4 rounded-xl border border-brand-100 bg-white p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
+        <FilterPanel
+          title="Filtros de seguimiento"
+          footnote="El rango usa fechas UTC. Cuenta tareas que vencen y notas publicadas o actualizadas en ese período."
+          validation={validation}
+          dirty={!sameFilters(draft, applied)}
+          onReset={() => {
+            setDraft(defaultFilters());
+            setValidation("");
+          }}
+          onSubmit={() => {
             const days = (Date.parse(draft.through_date) - Date.parse(draft.from_date)) / 86400000;
             if (!Number.isFinite(days) || days < 0 || days >= 366) {
               setValidation("Selecciona un rango de entre 1 y 366 días.");
               return;
             }
-            if (draft === applied && page === 1) void report.refetch();
+            if (sameFilters(draft, applied) && page === 1) void report.refetch();
             else {
               setApplied(draft);
               setPage(1);
             }
-          }}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className={reportLabelClass}>
+              Desde
+              <DatePicker className={reportInputClass} value={draft.from_date} aria-required
+                onChange={(value) => change("from_date", value)} />
+            </label>
+            <label className={reportLabelClass}>
+              Hasta
+              <DatePicker className={reportInputClass} value={draft.through_date} aria-required
+                onChange={(value) => change("through_date", value)} />
+            </label>
+            <FilterSelect label="Señal" value={draft.signal} allLabel="Todas las señales"
+              options={Object.entries(labels).map(([id, label]) => ({ id, label }))}
+              onChange={(value) => change("signal", value)} />
             <FilterSelect label="Año académico" options={options.data.years} value={draft.year_id}
               onChange={(value) => change("year_id", value)} />
             <FilterSelect label="Grado" options={options.data.grades} value={draft.grade_id}
-              onChange={(value) => change("grade_id", value)} />
+              allLabel="Todos los grados" onChange={(value) => change("grade_id", value)} />
             <FilterSelect label="Curso" options={options.data.courses} value={draft.course_id}
-              onChange={(value) => change("course_id", value)} />
-            <label className="text-sm font-medium">
-              Desde
-              <DatePicker className={inputClass} value={draft.from_date} aria-required
-                onChange={(value) => change("from_date", value)} />
-            </label>
-            <label className="text-sm font-medium">
-              Hasta
-              <DatePicker className={inputClass} value={draft.through_date} aria-required
-                onChange={(value) => change("through_date", value)} />
-            </label>
-            <FilterSelect label="Señal" value={draft.signal}
-              options={Object.entries(labels).map(([id, label]) => ({ id, label }))}
-              onChange={(value) => change("signal", value)} />
+              allLabel="Todos los cursos" onChange={(value) => change("course_id", value)} />
           </div>
-          <fieldset className="grid gap-3 border-t border-brand-100 pt-2 sm:grid-cols-2 lg:grid-cols-4">
-            <legend className="pr-2 text-sm font-semibold text-brand-900">Umbrales de alerta</legend>
-            {([
-              ["overdue_min", "Mínimo de tareas vencidas", 1],
-              ["late_min", "Mínimo de entregas tardías", 1],
-              ["grade_below", "Promedio inferior a (%)", 0],
-              ["grade_min_count", "Mínimo de notas publicadas", 1],
-            ] as const).map(([key, label, min]) => (
-              <label key={key} className="text-sm font-medium">
-                {label}
-                <input type="number" min={min} max={100} step={key === "grade_below" ? "0.1" : "1"}
-                  required className={inputClass} value={draft[key]}
-                  onChange={(event) => change(key, event.target.value)} />
-              </label>
-            ))}
-          </fieldset>
-          <p className="text-sm text-slate-600">
-            El rango usa fechas UTC. Cuenta las tareas que vencen y las notas publicadas o actualizadas en ese período.
-          </p>
-          {validation && <p role="alert" className="text-sm text-red-700">{validation}</p>}
-          <button type="submit" className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
-            Aplicar filtros
-          </button>
-        </form>
+          <details className="group rounded-xl border border-brand-100 bg-brand-50/50">
+            <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl px-4 py-3 [&::-webkit-details-marker]:hidden">
+              <span className="text-sm font-semibold text-brand-900">Umbrales de alerta</span>
+              <span className="flex items-center gap-2 text-xs text-brand-700">
+                {thresholdSummary}
+                <ChevronDownIcon className="size-4 shrink-0 text-brand-600 motion-safe:transition-transform group-open:rotate-180" />
+              </span>
+            </summary>
+            <fieldset className="grid gap-4 border-t border-brand-100 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
+              <legend className="sr-only">Umbrales de alerta</legend>
+              {THRESHOLDS.map(([key, label, min]) => (
+                <label key={key} className={reportLabelClass}>
+                  {label}
+                  <input type="number" min={min} max={100} step={key === "grade_below" ? "0.1" : "1"}
+                    required className={reportInputClass} value={draft[key]}
+                    onChange={(event) => change(key, event.target.value)}
+                    onInvalid={(event) => event.currentTarget.closest("details")?.setAttribute("open", "")} />
+                </label>
+              ))}
+            </fieldset>
+          </details>
+        </FilterPanel>
       )}
       {report.isLoading && <LoadingState label="Revisando los cursos…" />}
       {report.isError && <ErrorState error={report.error} />}
-      {report.data && (
-        <>
-          <p className="text-sm text-slate-600" role="status">
-            {formatDateOnly(applied.from_date)} al {formatDateOnly(applied.through_date)} · {report.data.students} alumnos · {report.data.total_cases} casos
-          </p>
-          {report.data.total_cases === 0 ? (
+      {data && (
+        <section aria-labelledby="followup-results" className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="followup-results" className="font-display text-lg font-semibold text-brand-900">Alumnos para revisar</h2>
+              <p className="mt-1 text-sm text-brand-700">
+                Cada caso es un alumno en un curso. El tiempo activo es de toda el aula y se muestra como contexto.
+              </p>
+            </div>
+            <RefreshingHint active={report.isFetching} />
+          </div>
+          <dl className="grid gap-3 sm:grid-cols-3" role="status">
+            <SummaryTile label="Período">
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarIcon className="size-4 text-brand-600" />
+                {formatDateOnly(applied.from_date)} – {formatDateOnly(applied.through_date)}
+              </span>
+            </SummaryTile>
+            <SummaryTile label="Alumnos revisados">{number.format(data.students)}</SummaryTile>
+            <SummaryTile label="Casos con alerta" emphasis={data.total_cases > 0}>{number.format(data.total_cases)}</SummaryTile>
+          </dl>
+          {data.total_cases === 0 ? (
             <EmptyState title="Sin alertas para estos filtros" description="Puedes ampliar el rango o ajustar los umbrales." />
           ) : (
-            <section className="space-y-3 rounded-xl border border-brand-100 bg-white p-4">
-              <h3 className="font-semibold text-brand-900">Alumnos para revisar</h3>
-              <p className="text-sm text-slate-600">
-                Cada caso corresponde a un alumno en un curso. El tiempo activo corresponde a toda el aula y se muestra como contexto.
-              </p>
+            <div className="overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-sm">
               <div className="overflow-x-auto">
-                <table aria-label="Alumnos para revisar" className="w-full text-left text-sm">
-                  <thead className="bg-brand-50 text-brand-900">
-                    <tr>{["Alumno y curso", "Señales", "Entregas", "Notas publicadas", "Tiempo activo"].map((label) => (
-                      <th key={label} scope="col" className="px-3 py-2">{label}</th>
+                <table className="w-full text-left text-sm">
+                  <caption className="sr-only">Alumnos para revisar</caption>
+                  <thead className="bg-brand-50 text-xs font-semibold text-brand-900">
+                    <tr>{["Alumno y curso", "Señales", "Entregas", "Promedios", "Tiempo activo"].map((label) => (
+                      <th key={label} scope="col" className="px-4 py-3">{label}</th>
                     ))}</tr>
                   </thead>
                   <tbody className="divide-y divide-brand-100">
-                    {report.data.cases.map((item) => <CaseRow key={item.student_id + item.course_id} item={item} />)}
+                    {data.cases.map((item) => (
+                      <CaseRow key={item.student_id + item.course_id} item={item} thresholds={applied} />
+                    ))}
                   </tbody>
                 </table>
               </div>
               {totalPages > 1 && (
-                <nav aria-label="Páginas de seguimiento" className="flex flex-wrap items-center justify-end gap-2">
-                  <button type="button" className={buttonClass} disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}>Anterior</button>
-                  <span className="text-sm text-slate-600">Página {page} de {totalPages}</span>
-                  <button type="button" className={buttonClass} disabled={page >= totalPages}
-                    onClick={() => setPage(page + 1)}>Siguiente</button>
+                <nav aria-label="Páginas de seguimiento"
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-100 px-4 py-3">
+                  <span className="text-sm text-brand-700 tabular-nums">
+                    {firstShown}–{lastShown} de {data.total_cases} casos
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button type="button" className={pageButtonClass} disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}>
+                      <ChevronLeftIcon className="size-4" />Anterior
+                    </button>
+                    <span className="px-1 text-sm text-brand-800 tabular-nums">Página {page} de {totalPages}</span>
+                    <button type="button" className={pageButtonClass} disabled={page >= totalPages}
+                      onClick={() => setPage(page + 1)}>
+                      Siguiente<ChevronRightIcon className="size-4" />
+                    </button>
+                  </div>
                 </nav>
               )}
-            </section>
+            </div>
           )}
-        </>
+        </section>
       )}
     </div>
   );
 }
 
-function FilterSelect({ label, options, value, onChange }: {
-  label: string; options: ReportOption[]; value: string; onChange: (value: string) => void;
-}) {
+function SummaryTile({ label, children, emphasis }: { label: string; children: ReactNode; emphasis?: boolean }) {
   return (
-    <label className="text-sm font-medium">
-      {label}
-      <select className={inputClass} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Todos</option>
-        {options.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
-    </label>
+    <div className="rounded-xl border border-brand-100 bg-white p-4">
+      <dt className="text-xs font-medium text-brand-700">{label}</dt>
+      <dd className={`mt-1 font-display text-lg font-semibold tabular-nums ${emphasis ? "text-red-700" : "text-brand-900"}`}>
+        {children}
+      </dd>
+    </div>
   );
 }
 
-function CaseRow({ item }: { item: FollowupCase }) {
+function CaseRow({ item, thresholds }: { item: FollowupCase; thresholds: Filters }) {
+  const overdueHit = item.overdue >= Number(thresholds.overdue_min);
+  const lateHit = item.late >= Number(thresholds.late_min);
+  const lowScore = (value: string | null) => value !== null && Number(value) < Number(thresholds.grade_below);
   return (
-    <tr className="align-top">
-      <td className="min-w-48 px-3 py-2">
-        <Link to={`/students/${item.student_id}`} className={linkClass}>
-          {item.student_name ?? "Sin nombre"} · {item.student_number}
+    <tr className="align-top hover:bg-brand-50/40">
+      <td className="min-w-56 px-4 py-3">
+        <Link to={`/students/${item.student_id}`}
+          className="focus-ring rounded font-semibold text-brand-800 underline-offset-2 hover:text-brand-900 hover:underline">
+          {item.student_name ?? "Sin nombre"}
         </Link>
-        <p className="mt-1 text-slate-600">{item.course_name}</p>
+        <p className="text-xs text-brand-600 tabular-nums">N.º {item.student_number}</p>
+        <p className="mt-1 text-brand-800">{item.course_name}</p>
       </td>
-      <td className="min-w-36 px-3 py-2">
-        <ul className="flex flex-wrap gap-1">
+      <td className="min-w-40 px-4 py-3">
+        <ul className="flex flex-wrap gap-1.5">
           {item.signals.map((signal) => (
-            <li key={signal} className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">
+            <li key={signal}
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${SIGNAL_CLASSES[signal]}`}>
               {labels[signal]}
             </li>
           ))}
         </ul>
       </td>
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-        <p>{item.overdue} vencidas</p><p>{item.late} con retraso</p>
+      <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+        <p className={overdueHit ? "font-semibold text-red-700" : "text-brand-900"}>{item.overdue} vencidas</p>
+        <p className={lateHit ? "font-semibold text-amber-800" : "text-brand-700"}>{item.late} con retraso</p>
       </td>
-      <td className="min-w-36 px-3 py-2 tabular-nums">
-        {item.criterion_percent === null && item.evaluation_percent === null && "Sin notas en el rango"}
-        {item.criterion_percent !== null && <p>Criterios: {number.format(Number(item.criterion_percent))}% ({item.criterion_count})</p>}
-        {item.evaluation_percent !== null && <p>Evaluaciones: {number.format(Number(item.evaluation_percent))}% ({item.evaluation_count})</p>}
+      <td className="min-w-44 px-4 py-3 tabular-nums">
+        {item.criterion_percent === null && item.evaluation_percent === null && (
+          <span className="text-brand-600">Sin notas en el rango</span>
+        )}
+        {item.criterion_percent !== null && (
+          <p className={lowScore(item.criterion_percent) ? "font-semibold text-orange-800" : "text-brand-900"}>
+            Criterios: {number.format(Number(item.criterion_percent))} %
+            <span className="ml-1 text-xs font-normal text-brand-600">({item.criterion_count})</span>
+          </p>
+        )}
+        {item.evaluation_percent !== null && (
+          <p className={lowScore(item.evaluation_percent) ? "font-semibold text-orange-800" : "text-brand-900"}>
+            Evaluaciones: {number.format(Number(item.evaluation_percent))} %
+            <span className="ml-1 text-xs font-normal text-brand-600">({item.evaluation_count})</span>
+          </p>
+        )}
       </td>
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-brand-800">
         {item.active_seconds > 0
           ? `${number.format(item.active_seconds / 60)} min`
-          : "Sin registro"}
+          : <span className="text-brand-600">Sin registro</span>}
       </td>
     </tr>
   );
