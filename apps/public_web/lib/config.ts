@@ -1,5 +1,5 @@
 export const AULA_VIRTUAL_URL =
-  process.env.NEXT_PUBLIC_AULA_URL ?? "https://main.dy880wnmeoiy1.amplifyapp.com";
+  process.env.NEXT_PUBLIC_AULA_URL ?? "https://admin.colegiocoronelfranciscolinares.com";
 
 // API de aula virtual (apps/api): el área admin de este sitio la reusa para
 // noticias, contra el schema Postgres separado `content` (mismo Postgres, otro
