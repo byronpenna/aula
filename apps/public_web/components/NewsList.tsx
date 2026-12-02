@@ -1,20 +1,48 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { listPublishedNews, type PublishedNewsPost } from "@/lib/publicNewsApi";
+import { FacebookIcon } from "@/components/icons";
+import { SCHOOL_FACEBOOK_URL } from "@/lib/config";
+import {
+  listPublishedNews,
+  NEWS_API_CONFIGURED,
+  type PublishedNewsPost,
+} from "@/lib/publicNewsApi";
+
+// Sin API configurada o si falla, el visitante no ve un error técnico: el
+// colegio publica sus avisos en Facebook, así que lo mandamos allí.
+function NewsOnFacebook({ intro }: { intro: string }) {
+  return (
+    <div className="mt-10 rounded-2xl bg-brand-50 p-6 sm:p-8">
+      <p className="text-brand-900">{intro}</p>
+      <a
+        href={SCHOOL_FACEBOOK_URL}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="focus-ring mt-5 inline-flex items-center gap-2 rounded-full bg-brand-900 px-5 py-3 text-sm font-semibold text-white hover:bg-brand-800"
+      >
+        <FacebookIcon className="h-4 w-4" />
+        Ver avisos en Facebook
+      </a>
+    </div>
+  );
+}
 
 export function NewsList() {
   const [news, setNews] = useState<PublishedNewsPost[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!NEWS_API_CONFIGURED) return;
     listPublishedNews()
       .then(setNews)
-      .catch(() => setError("No se pudieron cargar las noticias en este momento."));
+      .catch(() => setFailed(true));
   }, []);
 
-  if (error) {
-    return <p className="mt-8 text-sm text-red-600">{error}</p>;
+  if (!NEWS_API_CONFIGURED || failed) {
+    return (
+      <NewsOnFacebook intro="Por ahora, los avisos y novedades del colegio se publican en nuestra página de Facebook." />
+    );
   }
 
   if (news === null) {
@@ -22,7 +50,9 @@ export function NewsList() {
   }
 
   if (news.length === 0) {
-    return <p className="mt-8 text-sm text-brand-500">Aún no hay noticias publicadas.</p>;
+    return (
+      <NewsOnFacebook intro="Todavía no hay noticias publicadas aquí. Mientras tanto, puedes ver los avisos del colegio en Facebook." />
+    );
   }
 
   return (

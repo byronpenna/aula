@@ -4,8 +4,12 @@ export const AULA_VIRTUAL_URL =
 // API de aula virtual (apps/api): el área admin de este sitio la reusa para
 // noticias, contra el schema Postgres separado `content` (mismo Postgres, otro
 // límite de dominio; ver app/modules/public_site en apps/api).
+// En desarrollo cae a la API local; en un build de producción sin la variable
+// queda vacío, y Noticias muestra el enlace a Facebook en vez de llamar a
+// localhost desde el navegador del visitante.
 export const PUBLIC_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  (process.env.NODE_ENV === "development" ? "http://localhost:8000/api/v1" : "");
 
 // Raíz del HTTP API (sin /api/v1): las rutas públicas de solo lectura
 // (/public/news) viven fuera de ese prefijo a propósito, sin autorizador de
