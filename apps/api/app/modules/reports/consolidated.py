@@ -437,6 +437,15 @@ def _payment_totals(db, members, school_id, totals):
         totals[key].overdue_student_months = int(months)
 
 
+def _filtered_members(current, group_by: GroupBy, year_id, grade_id, course_id):
+    candidates = report_cohort(current).subquery()
+    selection = select(candidates)
+    for name, value in (("year_id", year_id), ("grade_id", grade_id), ("course_id", course_id)):
+        if value is not None:
+            selection = selection.where(candidates.c[name] == value)
+    return _members(selection.cte("selected_cohort"), group_by)
+
+
 @router.get("/consolidated", response_model=ConsolidatedReport)
 def consolidated_report(
     from_date: date,
@@ -451,12 +460,7 @@ def consolidated_report(
     if not timedelta() <= through_date - from_date < timedelta(days=366):
         raise UnprocessableError("El rango debe abarcar entre 1 y 366 días.")
 
-    candidates = report_cohort(current).subquery()
-    selection = select(candidates)
-    for name, value in (("year_id", year_id), ("grade_id", grade_id), ("course_id", course_id)):
-        if value is not None:
-            selection = selection.where(candidates.c[name] == value)
-    members = _members(selection.cte("selected_cohort"), group_by)
+    members = _filtered_members(current, group_by, year_id, grade_id, course_id)
     total = ReportTotals(key=TOTAL, label="Total consolidado")
     totals = {TOTAL: total}
     for key, label, students in db.execute(
@@ -487,3 +491,106 @@ def consolidated_report(
         _payment_totals(db, members, school_id, totals)
 
     return ConsolidatedReport(total=totals.pop(TOTAL), groups=list(totals.values()))
+
+
+Interval = Literal["auto", "week", "month"]
+MAX_SERIES_POINTS = 26
+
+
+class SeriesPoint(BaseModel):
+    start: date
+    end: date
+    active_seconds: int = 0
+    on_time: int = 0
+    late: int = 0
+    overdue: int = 0
+    pending: int = 0
+    attendance_present: int = 0
+    attendance_absent: int = 0
+    attendance_late: int = 0
+    attendance_justified: int = 0
+
+
+class ConsolidatedSeries(BaseModel):
+    interval: Literal["week", "month"]
+    points: list[SeriesPoint]
+
+
+def _buckets(start: date, end: date, interval: Literal["week", "month"]):
+    """Intervalos consecutivos que cubren [start, end]; el primero y el último se
+    recortan al rango pedido (semanas de lunes a domingo, meses calendario)."""
+    if interval == "week":
+        cursor = start - timedelta(days=start.weekday())
+    else:
+        cursor = start.replace(day=1)
+    while cursor <= end:
+        if interval == "week":
+            following = cursor + timedelta(days=7)
+        else:
+            following = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+        yield max(cursor, start), min(following - timedelta(days=1), end)
+        cursor = following
+
+
+@router.get("/consolidated/series", response_model=ConsolidatedSeries)
+def consolidated_series(
+    from_date: date,
+    through_date: date,
+    interval: Interval = "auto",
+    year_id: uuid.UUID | None = None,
+    grade_id: uuid.UUID | None = None,
+    course_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_report_membership),
+) -> ConsolidatedSeries:
+    """Tendencia del total consolidado por semana o mes: tiempo activo, entregas
+    por vencimiento y asistencia. Usa los mismos cálculos que /consolidated para
+    que la suma de los intervalos coincida con el total del período. Notas y
+    saldos no se incluyen: no dependen del rango de fechas."""
+    if not timedelta() <= through_date - from_date < timedelta(days=366):
+        raise UnprocessableError("El rango debe abarcar entre 1 y 366 días.")
+    chosen: Literal["week", "month"]
+    if interval == "auto":
+        chosen = "week" if (through_date - from_date).days < 92 else "month"
+    else:
+        chosen = interval
+    buckets = list(_buckets(from_date, through_date, chosen))
+    if len(buckets) > MAX_SERIES_POINTS:
+        raise UnprocessableError(
+            "Demasiados intervalos para este rango: usa agrupación mensual o acorta el rango."
+        )
+
+    members = _filtered_members(current, "year", year_id, grade_id, course_id)
+    # Solo las filas del total: cada alumno cuenta una vez por intervalo.
+    total_members = select(members).where(members.c.key == TOTAL).cte("series_members")
+    academic = (
+        select(
+            total_members.c.key,
+            total_members.c.student_id,
+            total_members.c.course_id,
+            total_members.c.enrolled_from,
+            total_members.c.enrolled_until,
+        )
+        .where(total_members.c.course_id.is_not(None))
+        .distinct()
+        .cte("series_academic_scope")
+    )
+    has_students = db.scalar(select(func.count()).select_from(total_members)) or 0
+    points = []
+    for start, end in buckets:
+        totals = {TOTAL: ReportTotals(key=TOTAL, label="Total consolidado")}
+        if has_students:
+            school_id = current.school_id
+            _activity_totals(db, total_members, school_id, start, end, totals)
+            _delivery_totals(db, academic, school_id, start, end, totals)
+            _attendance_totals(db, academic, school_id, start, end, totals)
+        t = totals[TOTAL]
+        points.append(
+            SeriesPoint(
+                start=start, end=end, active_seconds=t.active_seconds,
+                on_time=t.on_time, late=t.late, overdue=t.overdue, pending=t.pending,
+                attendance_present=t.attendance_present, attendance_absent=t.attendance_absent,
+                attendance_late=t.attendance_late, attendance_justified=t.attendance_justified,
+            )
+        )
+    return ConsolidatedSeries(interval=chosen, points=points)

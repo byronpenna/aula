@@ -287,3 +287,34 @@ def test_attendance_counts_feed_into_consolidated_report(db_session, client, uni
     assert total["attendance_absent"] == 1
     assert total["attendance_late"] == 1
     assert total["attendance_justified"] == 1
+
+    series = client.get(
+        "/api/v1/reports/consolidated/series",
+        params={"from_date": "2026-02-01", "through_date": "2026-02-28"},
+        headers=teacher_headers,
+    )
+    assert series.status_code == 200, series.text
+    body = series.json()
+    assert body["interval"] == "week"
+    # 1 al 28 de febrero de 2026: domingo 1 suelto + 3 semanas completas + 23-28.
+    assert [p["start"] for p in body["points"]] == [
+        "2026-02-01", "2026-02-02", "2026-02-09", "2026-02-16", "2026-02-23"
+    ]
+    week = body["points"][2]
+    assert (week["attendance_present"], week["attendance_absent"]) == (1, 1)
+    assert (week["attendance_late"], week["attendance_justified"]) == (1, 1)
+    assert sum(p["attendance_present"] for p in body["points"]) == 1
+
+    monthly = client.get(
+        "/api/v1/reports/consolidated/series",
+        params={"from_date": "2026-01-01", "through_date": "2026-11-30"},
+        headers=teacher_headers,
+    )
+    assert monthly.json()["interval"] == "month"
+    assert len(monthly.json()["points"]) == 11
+    too_many = client.get(
+        "/api/v1/reports/consolidated/series",
+        params={"from_date": "2026-01-01", "through_date": "2026-11-30", "interval": "week"},
+        headers=teacher_headers,
+    )
+    assert too_many.status_code == 422

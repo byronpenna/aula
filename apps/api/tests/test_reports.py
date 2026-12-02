@@ -203,6 +203,20 @@ def test_school_report_only_includes_published_grades_and_eligible_tasks(
     assert total["overdue_student_months"] == 1
     assert len(response.json()["groups"]) == 2
 
+    # La tendencia reparte el mismo total del período entre sus intervalos.
+    series = client.get(f"{consolidated}/series", params=params, headers=headers)
+    assert series.status_code == 200, series.text
+    points = series.json()["points"]
+    assert points[0]["start"] == params["from_date"]
+    assert points[-1]["end"] == params["through_date"]
+    for field in ("active_seconds", "on_time", "late", "overdue", "pending"):
+        assert sum(point[field] for point in points) == total[field], field
+    teacher_series = client.get(f"{consolidated}/series", params=params, headers=teacher_headers)
+    assert teacher_series.status_code == 200
+    assert client.get(
+        f"{consolidated}/series", params=params, headers=f.auth_headers(learner, school_id=school.id)
+    ).status_code == 403
+
     filters = client.get(f"{consolidated}/filters", headers=headers)
     assert filters.status_code == 200, filters.text
     assert {item["id"] for item in filters.json()["courses"]} == {
