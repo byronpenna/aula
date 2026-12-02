@@ -10,13 +10,13 @@ export function OfertaAcademicaPreview() {
     <section id="oferta-academica" className="py-20">
       <div className="mx-auto max-w-6xl px-6">
         <div className="max-w-2xl">
-          <span className="text-sm font-bold uppercase tracking-wide text-accent-500">
+          <span className="text-sm font-bold uppercase tracking-wide text-accent-700">
             Oferta académica
           </span>
           <h2 className="font-display mt-2 text-3xl font-extrabold text-brand-900 sm:text-4xl">
             Elige el bachillerato que conecta contigo
           </h2>
-          <p className="mt-4 text-lg text-brand-700">
+          <p className="mt-4 text-lg text-ink-700">
             Cinco caminos para desarrollar tus talentos y continuar tu formación:
             Hostelería y Turismo, Idiomas, Diseño Gráfico, Comunicaciones y General.
           </p>

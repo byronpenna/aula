@@ -32,13 +32,13 @@ export function Features() {
     <section id="programas" className="bg-brand-50 py-20">
       <div className="mx-auto max-w-6xl px-6">
         <div className="max-w-2xl">
-          <span className="text-sm font-bold uppercase tracking-wide text-accent-500">
+          <span className="text-sm font-bold uppercase tracking-wide text-accent-700">
             Nuestra propuesta
           </span>
           <h2 className="font-display mt-2 text-3xl font-extrabold text-brand-900 sm:text-4xl">
             Una experiencia educativa completa
           </h2>
-          <p className="mt-4 text-lg text-brand-700">
+          <p className="mt-4 text-lg text-ink-700">
             Combinamos rigor académico, acompañamiento humano y herramientas digitales para que
             cada estudiante llegue lejos.
           </p>
@@ -56,7 +56,7 @@ export function Features() {
               <h3 className="font-display mt-4 text-base font-bold text-brand-900">
                 {feature.title}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-brand-600">{feature.description}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-600">{feature.description}</p>
             </div>
           ))}
         </div>

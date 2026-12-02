@@ -13,7 +13,7 @@ export default function NotFound() {
             <h1 className="font-display text-3xl font-extrabold text-brand-900 sm:text-4xl">
               No encontramos esta página
             </h1>
-            <p className="mt-4 text-lg text-brand-700">
+            <p className="mt-4 text-lg text-ink-700">
               Puede que el enlace esté incompleto o que la página ya no exista. Desde el inicio
               puedes ver la oferta académica, las noticias y cómo contactarnos.
             </p>

@@ -10,7 +10,7 @@ export function Matricula() {
           <h2 className="font-display text-3xl font-extrabold text-brand-900 sm:text-4xl">
             Matrícula {ENROLLMENT_YEAR} en tres pasos
           </h2>
-          <p className="mt-4 max-w-xl text-lg text-brand-800">
+          <p className="mt-4 max-w-xl text-lg text-ink-700">
             Inscribir a tu hijo o hija es sencillo. Te acompañamos en cada paso, desde la primera
             llamada hasta su primer día de clases.
           </p>
@@ -26,7 +26,7 @@ export function Matricula() {
                 </span>
                 <div>
                   <h3 className="font-display text-lg font-bold text-brand-900">{step.title}</h3>
-                  <p className="mt-1 text-brand-800">{step.description}</p>
+                  <p className="mt-1 text-ink-700">{step.description}</p>
                 </div>
               </li>
             ))}
@@ -46,7 +46,7 @@ export function Matricula() {
 
           <div className="mt-8 border-t border-brand-100 pt-6">
             {SCHOOL_SCHEDULE && (
-              <p className="flex items-center gap-2 text-sm text-brand-800">
+              <p className="flex items-center gap-2 text-sm text-ink-700">
                 <ClockIcon className="h-4 w-4 shrink-0 text-brand-700" />
                 Atención en secretaría: {SCHOOL_SCHEDULE}
               </p>

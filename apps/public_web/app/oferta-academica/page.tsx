@@ -17,7 +17,7 @@ export default function OfertaAcademicaPage() {
     <>
       <Header />
       <main>
-        <section className="bg-gradient-to-br from-brand-900 via-brand-800 to-brand-600 py-16">
+        <section className="bg-gradient-to-br from-brand-900 via-brand-800 to-brand-700 py-16">
           <div className="mx-auto max-w-6xl px-6">
             <nav aria-label="Ruta de navegación" className="text-sm text-brand-200">
               <ol className="flex items-center gap-2">
@@ -58,7 +58,7 @@ export default function OfertaAcademicaPage() {
             <h2 className="font-display text-xl font-bold text-brand-900 sm:text-2xl">
               ¿Aún no sabes cuál elegir?
             </h2>
-            <p className="text-brand-700">Nuestro equipo puede orientarte.</p>
+            <p className="text-ink-700">Nuestro equipo puede orientarte.</p>
             <a
               href="/#contacto"
               className="focus-ring rounded-full bg-brand-800 px-6 py-3 text-sm font-semibold text-white hover:bg-brand-900"

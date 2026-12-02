@@ -12,13 +12,13 @@ export function BachilleratoCard({ bachillerato }: { bachillerato: Bachillerato 
       <BachilleratoVisual area={bachillerato.area} variant="card" />
 
       <div className="flex flex-1 flex-col p-6">
-        <span className="text-xs font-bold uppercase tracking-wide text-accent-500">
+        <span className="text-xs font-bold uppercase tracking-wide text-accent-700">
           {bachillerato.etiquetaArea}
         </span>
         <h3 className="font-display mt-1.5 text-lg font-bold text-brand-900">
           {bachillerato.titulo}
         </h3>
-        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-brand-600">
+        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-600">
           {bachillerato.resumen}
         </p>
 

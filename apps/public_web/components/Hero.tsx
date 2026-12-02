@@ -6,17 +6,8 @@ export function Hero() {
   return (
     <section
       id="top"
-      className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand-800 to-brand-600"
+      className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand-800 to-brand-700"
     >
-      {/* Formas decorativas: solo gradientes/blur, sin imágenes externas. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-accent-400/25 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 left-0 h-80 w-80 rounded-full bg-brand-400/30 blur-3xl"
-      />
 
       <div className="relative mx-auto grid max-w-6xl gap-12 px-6 py-20 md:grid-cols-2 md:items-center md:py-28">
         <div>
@@ -56,7 +47,7 @@ export function Hero() {
           <div className="absolute inset-0 rotate-3 rounded-3xl bg-white/10" />
           <div className="relative overflow-hidden rounded-3xl bg-white p-2 shadow-2xl">
             <Image
-              src="/img/img_promo_matricula.jpg"
+              src="/img/img_promo_matricula.webp"
               alt="Matrícula 2027 abierta en Colegio Coronel Francisco Linares"
               width={1290}
               height={482}

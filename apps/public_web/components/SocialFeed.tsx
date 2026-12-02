@@ -8,13 +8,13 @@ export function SocialFeed() {
     <section id="redes" className="bg-brand-50 py-20">
       <div className="mx-auto max-w-6xl px-6">
         <div className="max-w-2xl">
-          <span className="text-sm font-bold uppercase tracking-wide text-accent-500">
+          <span className="text-sm font-bold uppercase tracking-wide text-accent-700">
             Redes sociales
           </span>
           <h2 className="font-display mt-2 text-3xl font-extrabold text-brand-900 sm:text-4xl">
             Descubre más de nosotros en nuestras redes sociales
           </h2>
-          <p className="mt-4 text-lg text-brand-700">
+          <p className="mt-4 text-lg text-ink-700">
             Nuestros últimos videos de TikTok y publicaciones de Facebook, directo desde nuestros
             perfiles oficiales.
           </p>

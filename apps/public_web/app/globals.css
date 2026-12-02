@@ -18,6 +18,13 @@
   --color-accent-300: #fde047;
   --color-accent-400: #facc15;
   --color-accent-500: #eab308;
+  /* Dorado oscuro para etiquetas sobre fondos claros (contraste ≥4,5:1). */
+  --color-accent-700: #a16207;
+
+  /* Texto de lectura: gris pizarra teñido de azul marino, para que el azul
+     quede reservado a enlaces y botones. */
+  --color-ink-600: #4b5670;
+  --color-ink-700: #3a4660;
 }
 
 :root {

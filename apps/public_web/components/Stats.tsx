@@ -16,7 +16,7 @@ export function Stats() {
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-50 text-brand-700">
               <item.icon className="h-5 w-5" />
             </span>
-            <p className="text-sm font-semibold text-brand-800">{item.label}</p>
+            <p className="text-sm font-semibold text-ink-700">{item.label}</p>
           </div>
         ))}
       </div>

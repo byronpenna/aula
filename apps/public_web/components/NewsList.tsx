@@ -46,7 +46,7 @@ export function NewsList() {
   }
 
   if (news === null) {
-    return <p className="mt-8 text-sm text-brand-500">Cargando noticias…</p>;
+    return <p className="mt-8 text-sm text-ink-600">Cargando noticias…</p>;
   }
 
   if (news.length === 0) {
@@ -63,7 +63,7 @@ export function NewsList() {
           className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-brand-100 sm:p-8"
         >
           {item.published_at && (
-            <p className="text-xs font-semibold uppercase tracking-wide text-accent-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-accent-700">
               {new Date(item.published_at).toLocaleDateString("es-SV", {
                 day: "numeric",
                 month: "long",
@@ -82,7 +82,7 @@ export function NewsList() {
               className="mt-4 max-h-96 w-full rounded-xl object-cover"
             />
           )}
-          <p className="mt-4 whitespace-pre-line text-brand-700">{item.body}</p>
+          <p className="mt-4 whitespace-pre-line text-ink-700">{item.body}</p>
         </article>
       ))}
     </div>

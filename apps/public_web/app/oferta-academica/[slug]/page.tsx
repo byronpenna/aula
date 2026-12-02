@@ -53,7 +53,7 @@ export default async function BachilleratoDetailPage({
     <>
       <Header />
       <main>
-        <section className="bg-gradient-to-br from-brand-900 via-brand-800 to-brand-600 py-16">
+        <section className="bg-gradient-to-br from-brand-900 via-brand-800 to-brand-700 py-16">
           <div className="mx-auto max-w-6xl px-6">
             <nav aria-label="Ruta de navegación" className="text-sm text-brand-200">
               <ol className="flex flex-wrap items-center gap-2">
@@ -86,7 +86,7 @@ export default async function BachilleratoDetailPage({
                 <p className="mt-4 text-lg text-brand-100">{bachillerato.gancho}</p>
                 <a
                   href="/#contacto"
-                  className="focus-ring group mt-6 inline-flex items-center gap-2 rounded-full bg-accent-400 px-6 py-3.5 text-sm font-bold text-brand-900 shadow-lg shadow-accent-500/20 transition-transform hover:-translate-y-0.5 hover:bg-accent-300"
+                  className="focus-ring group mt-6 inline-flex items-center gap-2 rounded-full bg-accent-400 px-6 py-3.5 text-sm font-bold text-brand-900 shadow-md transition-transform hover:-translate-y-0.5 hover:bg-accent-300"
                 >
                   Solicitar información
                   <ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -102,7 +102,7 @@ export default async function BachilleratoDetailPage({
         <section className="py-16">
           <div className="mx-auto max-w-3xl px-6">
             <h2 className="font-display text-2xl font-bold text-brand-900">En pocas palabras</h2>
-            <p className="mt-4 text-lg leading-relaxed text-brand-700">{bachillerato.resumen}</p>
+            <p className="mt-4 text-lg leading-relaxed text-ink-700">{bachillerato.resumen}</p>
 
             <div className="mt-6 flex flex-wrap gap-2">
               {bachillerato.intereses.map((interes) => (
@@ -120,7 +120,7 @@ export default async function BachilleratoDetailPage({
         <section className="bg-brand-50 py-16">
           <div className="mx-auto max-w-5xl px-6">
             <h2 className="font-display text-2xl font-bold text-brand-900">Lo que explorarás</h2>
-            <p className="mt-2 max-w-2xl text-sm text-brand-600">
+            <p className="mt-2 max-w-2xl text-sm text-ink-600">
               Los temas y habilidades que trabajarás a lo largo de los dos años.
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -132,7 +132,7 @@ export default async function BachilleratoDetailPage({
                   <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-accent-400">
                     <SparkIcon className="h-4 w-4" />
                   </span>
-                  <p className="text-sm font-medium text-brand-800">{area}</p>
+                  <p className="text-sm font-medium text-ink-700">{area}</p>
                 </div>
               ))}
             </div>
@@ -142,7 +142,7 @@ export default async function BachilleratoDetailPage({
         <section className="py-16">
           <div className="mx-auto max-w-5xl px-6">
             <h2 className="font-display text-2xl font-bold text-brand-900">Aprender haciendo</h2>
-            <p className="mt-2 max-w-2xl text-sm text-brand-600">
+            <p className="mt-2 max-w-2xl text-sm text-ink-600">
               Proyectos en los que pondrás en práctica lo que aprendes en clase.
             </p>
             <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -163,7 +163,7 @@ export default async function BachilleratoDetailPage({
             <h2 className="font-display text-2xl font-bold text-brand-900">
               Después del bachillerato
             </h2>
-            <p className="mt-2 text-sm text-brand-600">
+            <p className="mt-2 text-sm text-ink-600">
               Carreras y estudios superiores para los que este bachillerato te prepara.
             </p>
             <ul className="mt-4 flex flex-wrap gap-2">
@@ -187,7 +187,7 @@ export default async function BachilleratoDetailPage({
             <dl className="mt-6 divide-y divide-brand-100">
               <div className="py-4">
                 <dt className="font-semibold text-brand-900">¿Qué asignaturas incluye?</dt>
-                <dd className="mt-1 text-sm text-brand-600">
+                <dd className="mt-1 text-sm text-ink-600">
                   Cursarás las asignaturas del programa oficial de bachillerato del Ministerio de
                   Educación —Lenguaje y Literatura, Matemática, Ciencias Naturales, Estudios
                   Sociales e Inglés— junto con las asignaturas propias de la especialidad.
@@ -197,7 +197,7 @@ export default async function BachilleratoDetailPage({
                 <dt className="font-semibold text-brand-900">
                   ¿Cómo puedo conocer los requisitos de inscripción?
                 </dt>
-                <dd className="mt-1 text-sm text-brand-600">
+                <dd className="mt-1 text-sm text-ink-600">
                   Revisa los{" "}
                   <a href="/#matricula" className="focus-ring rounded underline">
                     pasos y documentos de matrícula
@@ -209,7 +209,7 @@ export default async function BachilleratoDetailPage({
                 <dt className="font-semibold text-brand-900">
                   ¿Dónde puedo solicitar más información?
                 </dt>
-                <dd className="mt-1 text-sm text-brand-600">
+                <dd className="mt-1 text-sm text-ink-600">
                   Escríbenos por{" "}
                   <a href="/#contacto" className="focus-ring rounded underline">
                     nuestros canales de contacto

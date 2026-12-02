@@ -22,7 +22,7 @@ export function Contact() {
     <section id="contacto" className="scroll-mt-20 bg-brand-50 py-20">
       <div className="mx-auto max-w-6xl px-6">
         <div className="max-w-2xl">
-          <span className="text-sm font-bold uppercase tracking-wide text-accent-500">
+          <span className="text-sm font-bold uppercase tracking-wide text-accent-700">
             Visítanos
           </span>
           <h2 className="font-display mt-2 text-3xl font-extrabold text-brand-900 sm:text-4xl">
@@ -37,7 +37,7 @@ export function Contact() {
             </span>
             <div>
               <h3 className="font-display text-sm font-bold text-brand-900">Dirección</h3>
-              <p className="mt-1 text-sm leading-relaxed text-brand-600">{SCHOOL_ADDRESS}</p>
+              <p className="mt-1 text-sm leading-relaxed text-ink-600">{SCHOOL_ADDRESS}</p>
               <div className="mt-3 flex flex-wrap gap-3 text-sm font-semibold">
                 <a
                   href={SCHOOL_WAZE_URL}
@@ -69,7 +69,7 @@ export function Contact() {
               <h3 className="font-display text-sm font-bold text-brand-900">Teléfono</h3>
               <a
                 href={`tel:${SCHOOL_PHONE_HREF}`}
-                className="focus-ring mt-1 block rounded text-sm text-brand-600 hover:text-brand-800"
+                className="focus-ring mt-1 block rounded text-sm font-medium text-brand-700 underline-offset-4 hover:text-brand-900 hover:underline"
               >
                 {SCHOOL_PHONE}
               </a>
@@ -78,7 +78,7 @@ export function Contact() {
                 <ClockIcon className="h-4 w-4 text-brand-700" />
                 Horario de atención
               </h3>
-              <p className="mt-1 text-sm text-brand-600">
+              <p className="mt-1 text-sm text-ink-600">
                 {SCHOOL_SCHEDULE ?? "Por confirmar — contáctanos por teléfono o redes sociales."}
               </p>
             </div>
@@ -90,7 +90,7 @@ export function Contact() {
             </span>
             <div>
               <h3 className="font-display text-sm font-bold text-brand-900">Síguenos</h3>
-              <p className="mt-1 text-sm text-brand-600">
+              <p className="mt-1 text-sm text-ink-600">
                 Noticias, avisos y vida estudiantil en nuestras redes.
               </p>
               <div className="mt-3 flex gap-3">

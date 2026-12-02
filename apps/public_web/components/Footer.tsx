@@ -17,7 +17,7 @@ export function Footer() {
         <div>
           <div className="flex items-center gap-2.5">
             <Image
-              src="/img/logo.jpg"
+              src="/img/logo.webp"
               alt={SCHOOL_NAME}
               width={36}
               height={36}

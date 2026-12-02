@@ -79,17 +79,17 @@ export function CatalogoInteractivo({ bachilleratos }: { bachilleratos: Bachille
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar por nombre o interés…"
-          className="focus-ring w-full rounded-full border border-brand-200 px-4 py-2 text-sm sm:w-64"
+          className="focus-ring w-full rounded-full border border-brand-200 px-4 py-2 text-sm placeholder:text-ink-600 sm:w-64"
         />
       </div>
 
-      <p aria-live="polite" className="mt-4 text-sm text-brand-500">
+      <p aria-live="polite" className="mt-4 text-sm text-ink-600">
         Mostrando {filtered.length} de {bachilleratos.length} opciones
       </p>
 
       {filtered.length === 0 ? (
         <div className="mt-8 rounded-2xl bg-brand-50 p-8 text-center">
-          <p className="text-brand-700">No encontramos bachilleratos con ese criterio.</p>
+          <p className="text-ink-700">No encontramos bachilleratos con ese criterio.</p>
           <button
             type="button"
             onClick={() => {

@@ -17,7 +17,7 @@ export function Header() {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
         <Link href="/" className="focus-ring flex items-center gap-2.5 rounded-md">
           <Image
-            src="/img/logo.jpg"
+            src="/img/logo.webp"
             alt={SCHOOL_SHORT_NAME}
             width={44}
             height={44}
