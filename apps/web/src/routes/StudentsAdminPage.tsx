@@ -1,5 +1,5 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -21,33 +21,55 @@ import type {
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
-import { CloseIcon, UploadIcon } from "../components/icons";
+import { CloseIcon, PlusIcon, UploadIcon } from "../components/icons";
 import { StudentAvatar } from "../components/StudentAvatar";
 import { DatePicker } from "../components/DatePicker";
 import { CopyButton } from "../components/CopyButton";
 
-const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
-const th = "px-2 py-1.5 text-left text-xs font-medium text-brand-700";
-const td = "px-2 py-1.5 text-sm text-slate-700";
-const actionBtn = "admin-row-action focus-ring";
+const inputClass =
+  "focus-ring block min-h-10 w-full rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm text-brand-900 shadow-xs hover:border-brand-300 disabled:bg-brand-50 aria-invalid:border-red-400";
+const primaryBtn =
+  "focus-ring inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-brand-800 px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50";
+const secondaryBtn =
+  "focus-ring inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-brand-200 bg-white px-4 text-sm font-medium text-brand-800 hover:border-brand-300 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50";
+const dangerBtn =
+  "focus-ring inline-flex min-h-9 items-center justify-center rounded-full bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60";
+const th = "px-4 py-2.5 text-left text-xs font-semibold text-brand-900";
+const td = "px-4 py-2.5 text-sm text-brand-800";
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, description, children, action }: {
+  title: string; description?: string; children: ReactNode; action?: ReactNode;
+}) {
+  const id = useId();
   return (
-    <section className="rounded-xl border border-brand-100 bg-white p-4">
-      <h2 className="mb-3 text-sm font-semibold text-brand-900">{title}</h2>
-      {children}
+    <section aria-labelledby={id} className="rounded-2xl border border-brand-100 bg-white shadow-sm">
+      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-100 px-4 py-3 sm:px-5">
+        <div>
+          <h3 id={id} className="font-display text-base font-semibold text-brand-900">{title}</h3>
+          {description && <p className="text-xs text-brand-700">{description}</p>}
+        </div>
+        {action}
+      </header>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+function Field({ label, htmlFor, error, hint, children }: {
+  label: string; htmlFor?: string; error?: string; hint?: string; children: ReactNode;
+}) {
   return (
     <div>
-      <label className="mb-1 block text-xs font-medium text-slate-600">{label}</label>
+      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium text-brand-900">{label}</label>
       {children}
-      {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
+      {hint && !error && <p className="mt-1 text-xs text-brand-600">{hint}</p>}
+      {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   );
+}
+
+function normalize(text: string): string {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 // Gestión de alumnos (Administración > Alumnos): antes esto estaba repartido en
@@ -77,10 +99,17 @@ const createStudentSchema = z.object({
 });
 type CreateStudentForm = z.infer<typeof createStudentSchema>;
 
+type AccountFilter = "all" | "without";
+
 function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("selected");
   const [showCreate, setShowCreate] = useState(false);
+  const [search, setSearch] = useState("");
+  const [accountFilter, setAccountFilter] = useState<AccountFilter>("all");
+  const detailRef = useRef<HTMLDivElement>(null);
+  const ids = { number: useId(), first: useId(), last: useId(), birth: useId(), search: useId() };
 
   const students = useQuery<StudentProfile[]>({
     queryKey: ["students"],
@@ -94,6 +123,14 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
     control,
     formState: { errors, isSubmitting },
   } = useForm<CreateStudentForm>({ resolver: zodResolver(createStudentSchema) });
+
+  function select(id: string) {
+    setSearchParams({ selected: id }, { replace: true });
+    // En pantallas angostas la ficha queda debajo de la lista: se lleva a la vista.
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }
 
   const createMutation = useMutation({
     mutationFn: async (values: CreateStudentForm) =>
@@ -109,54 +146,79 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
       queryClient.invalidateQueries({ queryKey: ["students"] });
       reset();
       setShowCreate(false);
-      setSelectedId(profile.id);
+      setSearch("");
+      setAccountFilter("all");
+      select(profile.id);
     },
   });
 
   const selected = students.data?.find((s) => s.id === selectedId) ?? null;
+  const sorted = [...(students.data ?? [])].sort((a, b) =>
+    (a.display_name ?? "￿").localeCompare(b.display_name ?? "￿", "es") ||
+    a.student_number.localeCompare(b.student_number, "es", { numeric: true }),
+  );
+  const term = normalize(search.trim());
+  const withoutAccount = sorted.filter((s) => !s.user_id).length;
+  const visible = sorted.filter((student) => {
+    if (accountFilter === "without" && student.user_id) return false;
+    return !term || normalize(`${student.display_name ?? ""} ${student.student_number}`).includes(term);
+  });
 
   return (
     <div className="space-y-6">
-      <Breadcrumbs items={[{ label: "Administración", to: "/admin" }, { label: "Alumnos" }]} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-brand-900">Alumnos</h1>
-          <p className="text-sm text-brand-700">
-            Datos personales, fotografía, tutores asignados, cuenta de acceso y matrículas, todo en
-            un solo lugar.
-          </p>
+      <div>
+        <Breadcrumbs items={[{ label: "Administración", to: "/admin" }, { label: "Alumnos" }]} />
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-2xl font-bold text-brand-900">Alumnos</h1>
+            <p className="mt-1 text-sm text-brand-700">
+              Expediente de cada alumno: datos personales, fotografía, cuenta de acceso, tutores y
+              matrículas.
+            </p>
+          </div>
+          {!showCreate && (
+            <button type="button" onClick={() => setShowCreate(true)} className={primaryBtn}>
+              <PlusIcon className="size-4" />
+              Nuevo alumno
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreate((v) => !v)}
-          className="focus-ring rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          {showCreate ? "Cancelar" : "Nuevo alumno"}
-        </button>
       </div>
 
       {showCreate && (
-        <section className="rounded-xl border border-brand-100 bg-white p-4">
+        <section aria-labelledby="create-student-heading" className="rounded-2xl border border-brand-200 bg-white shadow-sm">
+          <header className="flex items-center justify-between gap-2 border-b border-brand-100 px-4 py-3 sm:px-5">
+            <div>
+              <h2 id="create-student-heading" className="font-display text-base font-semibold text-brand-900">Nuevo alumno</h2>
+              <p className="text-xs text-brand-700">Solo el número de alumno es obligatorio; el resto puedes completarlo después.</p>
+            </div>
+            <button type="button" aria-label="Cerrar formulario" onClick={() => { setShowCreate(false); reset(); createMutation.reset(); }}
+              className="focus-ring grid size-9 place-items-center rounded-full text-brand-700 hover:bg-brand-50">
+              <CloseIcon className="size-4" />
+            </button>
+          </header>
           <form
             onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-            className="grid gap-3 sm:grid-cols-4"
+            className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4"
             noValidate
           >
-            <Field label="Número de alumno" error={errors.student_number?.message}>
-              <input className={inputClass} {...register("student_number")} />
+            <Field label="Número de alumno *" htmlFor={ids.number} error={errors.student_number?.message}>
+              <input id={ids.number} className={inputClass} autoFocus autoComplete="off"
+                aria-invalid={errors.student_number ? true : undefined} {...register("student_number")} />
             </Field>
-            <Field label="Nombres">
-              <input className={inputClass} {...register("first_name")} />
+            <Field label="Nombres" htmlFor={ids.first}>
+              <input id={ids.first} className={inputClass} autoComplete="off" {...register("first_name")} />
             </Field>
-            <Field label="Apellidos">
-              <input className={inputClass} {...register("last_name")} />
+            <Field label="Apellidos" htmlFor={ids.last}>
+              <input id={ids.last} className={inputClass} autoComplete="off" {...register("last_name")} />
             </Field>
-            <Field label="Fecha de nacimiento">
+            <Field label="Fecha de nacimiento" htmlFor={ids.birth}>
               <Controller
                 control={control}
                 name="birth_date"
                 render={({ field }) => (
                   <DatePicker
+                    id={ids.birth}
                     value={field.value ?? ""}
                     onChange={field.onChange}
                     onBlur={field.onBlur}
@@ -165,17 +227,18 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
                 )}
               />
             </Field>
-            <div className="flex items-end">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-              >
-                Crear
+            {createMutation.isError && (
+              <div className="col-span-full"><ErrorState error={createMutation.error} /></div>
+            )}
+            <div className="col-span-full flex flex-wrap justify-end gap-2 border-t border-brand-100 pt-4">
+              <button type="button" className={secondaryBtn} onClick={() => { setShowCreate(false); reset(); createMutation.reset(); }}>
+                Cancelar
+              </button>
+              <button type="submit" disabled={isSubmitting || createMutation.isPending} className={primaryBtn}>
+                {createMutation.isPending ? "Creando…" : "Crear alumno"}
               </button>
             </div>
           </form>
-          {createMutation.isError && <ErrorState error={createMutation.error} />}
         </section>
       )}
 
@@ -186,51 +249,82 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
       )}
 
       {students.data && students.data.length > 0 && (
-        <div className="space-y-6">
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {students.data.map((student) => {
-              const name = student.display_name ?? "Sin nombre registrado";
-              const isSelected = student.id === selectedId;
-              return (
-                <li key={student.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(student.id)}
-                    className={`focus-ring flex w-full flex-col items-center gap-2 rounded-xl border bg-white p-3 text-center shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
-                      isSelected
-                        ? "border-brand-400 ring-2 ring-brand-200"
-                        : "border-brand-100 hover:border-brand-300"
-                    }`}
-                  >
-                    <StudentAvatar photoFileId={student.photo_file_id} name={name} size="h-16 w-16" />
-                    <div className="min-w-0 w-full">
-                      <p
-                        className="truncate font-display text-sm font-medium text-brand-900"
-                        title={name}
-                      >
-                        {name}
-                      </p>
-                      <p
-                        className="truncate text-xs text-slate-500"
-                        title={`Matrícula ${student.student_number}`}
-                      >
-                        Matrícula {student.student_number}
-                      </p>
-                    </div>
+        <div className="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
+          <aside aria-label="Lista de alumnos"
+            className="overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-sm lg:sticky lg:top-4">
+            <div className="space-y-3 border-b border-brand-100 p-3">
+              <div className="relative">
+                <label htmlFor={ids.search} className="sr-only">Buscar alumno</label>
+                <input id={ids.search} type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar por nombre o matrícula" className={`${inputClass} pr-9`} />
+                {search && (
+                  <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearch("")}
+                    className="focus-ring absolute inset-y-0 right-1 my-auto grid size-8 place-items-center rounded-full text-brand-600 hover:bg-brand-50">
+                    <CloseIcon className="size-4" />
                   </button>
-                </li>
-              );
-            })}
-          </ul>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div role="group" aria-label="Filtrar alumnos" className="inline-flex gap-1 rounded-full border border-brand-100 bg-brand-50/60 p-0.5">
+                  {([["all", "Todos", sorted.length], ["without", "Sin cuenta", withoutAccount]] as const).map(([key, label, count]) => (
+                    <button key={key} type="button" aria-pressed={accountFilter === key} onClick={() => setAccountFilter(key)}
+                      className={`focus-ring inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium ${
+                        accountFilter === key ? "bg-brand-800 text-white" : "text-brand-700 hover:bg-white"
+                      }`}>
+                      {label}<span className="tabular-nums opacity-80">{count}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-brand-600 tabular-nums" role="status">{visible.length} de {sorted.length}</span>
+              </div>
+            </div>
+            {visible.length === 0 ? (
+              <p className="p-4 text-center text-sm text-brand-700">Ningún alumno coincide con la búsqueda.</p>
+            ) : (
+              <ul className="max-h-[28rem] divide-y divide-brand-50 overflow-y-auto lg:max-h-[calc(100vh-14rem)]">
+                {visible.map((student) => {
+                  const name = student.display_name ?? "Sin nombre registrado";
+                  const isSelected = student.id === selectedId;
+                  return (
+                    <li key={student.id}>
+                      <button
+                        type="button"
+                        onClick={() => select(student.id)}
+                        aria-current={isSelected ? "true" : undefined}
+                        className={`focus-ring flex w-full items-center gap-3 px-3 py-2.5 text-left ${
+                          isSelected ? "bg-brand-50 shadow-[inset_3px_0_0_var(--color-brand-700)]" : "hover:bg-brand-50/60"
+                        }`}
+                      >
+                        <StudentAvatar photoFileId={student.photo_file_id} name={name} size="h-10 w-10" />
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-sm font-medium ${student.display_name ? "text-brand-900" : "italic text-brand-600"}`} title={name}>
+                            {name}
+                          </span>
+                          <span className="block truncate text-xs text-brand-600 tabular-nums">Matrícula {student.student_number}</span>
+                        </span>
+                        {!student.user_id && (
+                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">Sin cuenta</span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
 
-          {selected ? (
-            <StudentDetailPanel key={selected.id} student={selected} canManageUsers={canManageUsers} />
-          ) : (
-            <EmptyState
-              title="Selecciona un alumno"
-              description="Haz clic en una tarjeta para ver y editar su expediente."
-            />
-          )}
+          <div ref={detailRef} className="min-w-0 scroll-mt-4">
+            {selected ? (
+              <StudentDetailPanel key={selected.id} student={selected} canManageUsers={canManageUsers} />
+            ) : (
+              <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-brand-200 bg-white/60 p-8 text-center">
+                <div>
+                  <p className="font-display font-semibold text-brand-900">Selecciona un alumno</p>
+                  <p className="mt-1 text-sm text-brand-700">Elige un alumno de la lista para ver y editar su expediente.</p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -252,6 +346,7 @@ function StudentDetailPanel({
   canManageUsers: boolean;
 }) {
   const queryClient = useQueryClient();
+  const ids = { first: useId(), last: useId(), birth: useId() };
 
   const {
     register,
@@ -283,27 +378,32 @@ function StudentDetailPanel({
     },
   });
 
+  const name = student.display_name ?? "Sin nombre registrado";
+
   return (
     <div className="space-y-4">
+      <StudentHeader student={student} name={name} />
+
       <Card title="Datos personales">
         <form
           onSubmit={handleSubmit((values) => updateMutation.mutate(values))}
           aria-busy={updateMutation.isPending}
           noValidate
         >
-          <fieldset disabled={updateMutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-3">
-            <Field label="Nombres">
-              <input className={inputClass} {...register("first_name")} />
+          <fieldset disabled={updateMutation.isPending} className="grid min-w-0 gap-4 sm:grid-cols-3">
+            <Field label="Nombres" htmlFor={ids.first}>
+              <input id={ids.first} className={inputClass} {...register("first_name")} />
             </Field>
-            <Field label="Apellidos">
-              <input className={inputClass} {...register("last_name")} />
+            <Field label="Apellidos" htmlFor={ids.last}>
+              <input id={ids.last} className={inputClass} {...register("last_name")} />
             </Field>
-            <Field label="Fecha de nacimiento">
+            <Field label="Fecha de nacimiento" htmlFor={ids.birth}>
               <Controller
                 control={control}
                 name="birth_date"
                 render={({ field }) => (
                   <DatePicker
+                    id={ids.birth}
                     value={field.value ?? ""}
                     onChange={field.onChange}
                     onBlur={field.onBlur}
@@ -312,23 +412,22 @@ function StudentDetailPanel({
                 )}
               />
             </Field>
-            <div className="col-span-full flex flex-wrap items-center gap-2">
-              <button
-                type="submit"
-                disabled={!isDirty || updateMutation.isPending}
-                className="focus-ring min-h-11 rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-              >
+            <div className="col-span-full flex flex-wrap items-center justify-end gap-2">
+              {updateMutation.isSuccess && !isDirty && (
+                <span role="status" className="mr-auto text-sm font-medium text-emerald-700">Cambios guardados.</span>
+              )}
+              {isDirty && (
+                <button type="button" className={secondaryBtn} onClick={() => reset()}>Descartar cambios</button>
+              )}
+              <button type="submit" disabled={!isDirty || updateMutation.isPending} className={primaryBtn}>
                 {updateMutation.isPending ? "Guardando…" : "Guardar cambios"}
               </button>
-              {isDirty && <button type="button" className={actionBtn} onClick={() => reset()}>Descartar cambios</button>}
-              {updateMutation.isSuccess && !isDirty && <span role="status" className="text-sm text-emerald-700">Cambios guardados.</span>}
             </div>
           </fieldset>
         </form>
-        {updateMutation.isError && <ErrorState error={updateMutation.error} />}
+        {updateMutation.isError && <div className="mt-3"><ErrorState error={updateMutation.error} /></div>}
       </Card>
 
-      <StudentPhotoCard student={student} />
       {canManageUsers && <StudentAccountCard student={student} />}
       <StudentGuardiansCard student={student} />
       <StudentHistoryCard student={student} />
@@ -336,7 +435,9 @@ function StudentDetailPanel({
   );
 }
 
-function StudentPhotoCard({ student }: { student: StudentProfile }) {
+// Encabezado de la ficha: identidad del alumno + foto (antes era una tarjeta
+// aparte solo para la fotografía).
+function StudentHeader({ student, name }: { student: StudentProfile; name: string }) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -363,23 +464,46 @@ function StudentPhotoCard({ student }: { student: StudentProfile }) {
     }
   }
 
+  const age = student.birth_date ? ageFrom(student.birth_date) : null;
+
   return (
-    <Card title="Fotografía">
-      <div className="flex items-center gap-4">
-        <StudentAvatar
-          photoFileId={student.photo_file_id}
-          name={student.display_name ?? student.student_number}
-          size="h-20 w-20"
-        />
-        <div className="flex flex-wrap items-center gap-2">
+    <section aria-labelledby="student-name" className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <StudentAvatar photoFileId={student.photo_file_id} name={student.display_name ?? student.student_number} size="h-20 w-20" />
+        <div className="min-w-0 flex-1">
+          <h2 id="student-name" className={`font-display text-xl font-semibold ${student.display_name ? "text-brand-900" : "italic text-brand-600"}`}>
+            {name}
+          </h2>
+          <p className="mt-0.5 text-sm text-brand-700 tabular-nums">
+            Matrícula {student.student_number}
+            {student.birth_date && <> · Nació el {formatDateOnly(student.birth_date)}{age !== null && ` (${age} años)`}</>}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {student.user_id ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />Con cuenta de acceso
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-slate-400" />Sin cuenta de acceso
+              </span>
+            )}
+            {!student.photo_file_id && (
+              <span className="inline-flex items-center rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-100">
+                Sin fotografía
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-col items-start gap-1 sm:items-end">
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={uploadMutation.isPending}
-            className="focus-ring inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 disabled:opacity-60"
+            className={secondaryBtn}
           >
-            <UploadIcon className="h-4 w-4" />
-            {student.photo_file_id ? "Cambiar foto" : "Subir foto"}
+            <UploadIcon className="size-4" />
+            {uploadMutation.isPending ? "Subiendo…" : student.photo_file_id ? "Cambiar foto" : "Subir foto"}
           </button>
           <input
             ref={inputRef}
@@ -389,16 +513,23 @@ function StudentPhotoCard({ student }: { student: StudentProfile }) {
             disabled={uploadMutation.isPending}
             className="hidden"
           />
-          {uploadMutation.isPending && selectedName && (
-            <p className="max-w-[12rem] truncate text-xs text-slate-500" title={selectedName}>
-              Subiendo {selectedName}…
-            </p>
-          )}
-          {uploadMutation.isError && <ErrorState error={uploadMutation.error} />}
+          <p className="max-w-[14rem] truncate text-xs text-brand-600" title={selectedName ?? undefined}>
+            {uploadMutation.isPending && selectedName ? selectedName : "PNG, JPG o WebP"}
+          </p>
         </div>
       </div>
-    </Card>
+      {uploadMutation.isError && <div className="mt-3"><ErrorState error={uploadMutation.error} /></div>}
+    </section>
   );
+}
+
+function ageFrom(birthDate: string): number | null {
+  const [year, month, day] = birthDate.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  const today = new Date();
+  let age = today.getFullYear() - year;
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) age -= 1;
+  return age >= 0 && age < 120 ? age : null;
 }
 
 function StudentAccountCard({ student }: { student: StudentProfile }) {
@@ -409,6 +540,8 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
   const [createEmail, setCreateEmail] = useState("");
   const [createDisplayName, setCreateDisplayName] = useState("");
   const [createdResult, setCreatedResult] = useState<UserCreateResult | null>(null);
+  const [mode, setMode] = useState<"create" | "link">("create");
+  const ids = { handle: useId(), username: useId(), name: useId(), email: useId(), link: useId() };
 
   const users = useQuery<UserListItem[]>({
     queryKey: ["users"],
@@ -463,149 +596,175 @@ function StudentAccountCard({ student }: { student: StudentProfile }) {
   });
 
   return (
-    <Card title="Cuenta de acceso">
+    <Card title="Cuenta de acceso" description="Usuario con el que el alumno entra al aula virtual.">
       {createdResult && (
-        <div className="mb-3 space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-emerald-900">Cuenta creada</p>
-            <button
-              type="button"
-              onClick={() => setCreatedResult(null)}
-              className="text-xs text-emerald-700 hover:underline"
-            >
-              Cerrar
+        <div role="status" className="mb-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-emerald-900">Cuenta creada</p>
+              <p className="text-xs text-emerald-800">
+                Copia la contraseña ahora: al cerrar este aviso no se puede volver a mostrar (tendrías que
+                restablecerla desde Usuarios).
+              </p>
+            </div>
+            <button type="button" onClick={() => setCreatedResult(null)}
+              className="focus-ring shrink-0 rounded-full px-3 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100">
+              Ya la copié
             </button>
           </div>
-          <p className="text-xs text-emerald-800">
-            Copia la contraseña ahora: una vez que cierres este aviso no se puede volver a
-            mostrar (tendrías que restablecerla desde Usuarios).
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-emerald-900">Usuario:</span>
-            <code className="rounded bg-white px-2 py-0.5 text-sm">{createdResult.username}</code>
-            {createdResult.username && (
-              <CopyButton value={createdResult.username} label="Copiar usuario" />
-            )}
-          </div>
-          {createdResult.temporary_password ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-emerald-900">Contraseña:</span>
-              <code className="rounded bg-white px-2 py-0.5 text-sm">
-                {createdResult.temporary_password}
-              </code>
-              <CopyButton value={createdResult.temporary_password} label="Copiar contraseña" />
+          <dl className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg bg-white p-2.5 ring-1 ring-emerald-200">
+              <dt className="text-xs text-emerald-800">Usuario</dt>
+              <dd className="mt-1 flex items-center justify-between gap-2">
+                <code className="truncate text-sm font-semibold text-brand-900">{createdResult.username}</code>
+                {createdResult.username && <CopyButton value={createdResult.username} label="Copiar" />}
+              </dd>
             </div>
-          ) : (
-            <p className="text-xs text-emerald-800">
-              La contraseña se envió por correo a la cuenta; no se muestra aquí.
-            </p>
-          )}
+            <div className="rounded-lg bg-white p-2.5 ring-1 ring-emerald-200">
+              <dt className="text-xs text-emerald-800">Contraseña temporal</dt>
+              <dd className="mt-1 flex items-center justify-between gap-2">
+                {createdResult.temporary_password ? (
+                  <>
+                    <code className="truncate text-sm font-semibold text-brand-900">{createdResult.temporary_password}</code>
+                    <CopyButton value={createdResult.temporary_password} label="Copiar" />
+                  </>
+                ) : (
+                  <span className="text-xs text-emerald-800">Se envió por correo; no se muestra aquí.</span>
+                )}
+              </dd>
+            </div>
+          </dl>
         </div>
       )}
 
-      {linkedUser ? (
-        <div className="space-y-3">
-          <p className="text-sm text-slate-700">
-            {linkedUser.display_name}
-            {linkedUser.username && ` · usuario: ${linkedUser.username}`}
-            {linkedUser.email && ` · ${linkedUser.email}`}
-          </p>
-          <div className="flex items-end gap-2">
-            <Field label="@username (para que lo puedan mencionar)">
-              <div className="flex items-center gap-1">
-                <span className="text-slate-400">@</span>
-                <input
-                  className={inputClass}
-                  placeholder={linkedUser.handle ?? "nombre.apellido"}
-                  value={handleInput}
-                  onChange={(e) => setHandleInput(e.target.value)}
-                />
-              </div>
-            </Field>
-            <button
-              type="button"
-              disabled={handleMutation.isPending}
-              onClick={() => handleMutation.mutate(handleInput)}
-              className={actionBtn + " disabled:opacity-60"}
-            >
-              Guardar
-            </button>
-          </div>
-          {linkedUser.handle && !handleInput && (
-            <p className="text-xs text-slate-500">Usuario actual: @{linkedUser.handle}</p>
-          )}
-          {handleMutation.isError && <ErrorState error={handleMutation.error} />}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <p className="text-sm text-slate-500">Este alumno todavía no tiene cuenta de acceso.</p>
+      {student.user_id && !linkedUser && users.isLoading && <LoadingState label="Cargando cuenta…" />}
+      {student.user_id && users.error && <ErrorState error={users.error} />}
+      {student.user_id && users.data && !linkedUser && (
+        <p className="text-sm text-brand-700">El alumno tiene una cuenta vinculada, pero no se encontró en la lista de usuarios.</p>
+      )}
 
-          <div className="space-y-2 rounded-md bg-slate-50 p-3">
-            <p className="text-sm font-medium text-slate-700">Crear cuenta nueva</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Field label="Usuario">
-                <input
-                  className={inputClass}
-                  placeholder="nombre.apellido"
-                  value={createUsername}
-                  onChange={(e) => setCreateUsername(e.target.value)}
-                />
-              </Field>
-              <Field label="Nombre (opcional si ya tiene nombre propio)">
-                <input
-                  className={inputClass}
-                  placeholder={student.display_name ?? "Nombre completo"}
-                  value={createDisplayName}
-                  onChange={(e) => setCreateDisplayName(e.target.value)}
-                />
-              </Field>
-              <Field label="Correo (opcional)">
-                <input
-                  type="email"
-                  className={inputClass}
-                  value={createEmail}
-                  onChange={(e) => setCreateEmail(e.target.value)}
-                />
+      {linkedUser ? (
+        <div className="space-y-4">
+          <dl className="grid gap-3 rounded-xl bg-brand-50/60 p-3 sm:grid-cols-3">
+            <div>
+              <dt className="text-xs text-brand-700">Nombre visible</dt>
+              <dd className="text-sm font-medium text-brand-900">{linkedUser.display_name}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-brand-700">Usuario</dt>
+              <dd className="text-sm font-medium text-brand-900">{linkedUser.username ?? "—"}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-brand-700">Correo</dt>
+              <dd className="truncate text-sm font-medium text-brand-900" title={linkedUser.email ?? undefined}>{linkedUser.email ?? "—"}</dd>
+            </div>
+          </dl>
+          <form
+            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleMutation.mutate(handleInput);
+            }}
+          >
+            <div className="flex-1">
+              <Field label="Nombre para menciones" htmlFor={ids.handle}
+                hint={linkedUser.handle ? `Actual: @${linkedUser.handle}. Déjalo vacío y guarda para quitarlo.` : "Permite que lo mencionen con @ en el aula."}>
+                <div className="relative">
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-brand-600">@</span>
+                  <input
+                    id={ids.handle}
+                    className={`${inputClass} pl-7`}
+                    placeholder={linkedUser.handle ?? "nombre.apellido"}
+                    value={handleInput}
+                    onChange={(e) => setHandleInput(e.target.value)}
+                  />
+                </div>
               </Field>
             </div>
-            <button
-              type="button"
-              disabled={!createUsername.trim() || createLoginMutation.isPending}
-              onClick={() => createLoginMutation.mutate()}
-              className={actionBtn + " disabled:opacity-60"}
-            >
-              Crear cuenta y generar contraseña
+            <button type="submit" disabled={handleMutation.isPending} className={`${secondaryBtn} sm:mb-5`}>
+              {handleMutation.isPending ? "Guardando…" : "Guardar"}
             </button>
-            {createLoginMutation.isError && <ErrorState error={createLoginMutation.error} />}
+          </form>
+          {handleMutation.isSuccess && <p role="status" className="text-sm font-medium text-emerald-700">Nombre para menciones actualizado.</p>}
+          {handleMutation.isError && <ErrorState error={handleMutation.error} />}
+        </div>
+      ) : !student.user_id && (
+        <div className="space-y-4">
+          <div role="tablist" aria-label="Cómo dar acceso" className="inline-flex gap-1 rounded-full border border-brand-100 bg-brand-50/60 p-1">
+            {([["create", "Crear cuenta nueva"], ["link", "Vincular cuenta existente"]] as const).map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)}
+                className={`focus-ring min-h-9 rounded-full px-3 text-sm font-medium ${
+                  mode === key ? "bg-brand-800 text-white shadow-sm" : "text-brand-700 hover:bg-white"
+                }`}>
+                {label}
+              </button>
+            ))}
           </div>
 
-          <p className="text-sm font-medium text-slate-700">O vincular cuenta existente</p>
-          <div className="flex items-end gap-2">
-            <Field label="Cuenta de alumno sin perfil vinculado">
-              <select
-                className={inputClass}
-                value={linkUserId}
-                onChange={(e) => setLinkUserId(e.target.value)}
-              >
-                <option value="">Selecciona…</option>
-                {studentUsersWithoutProfile.data?.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.display_name}
-                    {user.username && ` (${user.username})`}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <button
-              type="button"
-              disabled={!linkUserId || linkMutation.isPending}
-              onClick={() => linkMutation.mutate(linkUserId)}
-              className={actionBtn + " disabled:opacity-60"}
+          {mode === "create" ? (
+            <form
+              role="tabpanel"
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (createUsername.trim()) createLoginMutation.mutate();
+              }}
             >
-              Vincular
-            </button>
-          </div>
-          {linkMutation.isError && <ErrorState error={linkMutation.error} />}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Usuario *" htmlFor={ids.username}>
+                  <input id={ids.username} className={inputClass} placeholder="nombre.apellido" autoComplete="off"
+                    value={createUsername} onChange={(e) => setCreateUsername(e.target.value)} />
+                </Field>
+                <Field label="Nombre visible" htmlFor={ids.name} hint="Opcional si el alumno ya tiene nombre.">
+                  <input id={ids.name} className={inputClass} placeholder={student.display_name ?? "Nombre completo"}
+                    value={createDisplayName} onChange={(e) => setCreateDisplayName(e.target.value)} />
+                </Field>
+                <Field label="Correo" htmlFor={ids.email} hint="Opcional.">
+                  <input id={ids.email} type="email" className={inputClass} autoComplete="off"
+                    value={createEmail} onChange={(e) => setCreateEmail(e.target.value)} />
+                </Field>
+              </div>
+              {createLoginMutation.isError && <ErrorState error={createLoginMutation.error} />}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-brand-700">La contraseña la genera el sistema y se muestra una sola vez.</p>
+                <button type="submit" disabled={!createUsername.trim() || createLoginMutation.isPending} className={primaryBtn}>
+                  {createLoginMutation.isPending ? "Creando…" : "Crear cuenta"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form
+              role="tabpanel"
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (linkUserId) linkMutation.mutate(linkUserId);
+              }}
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <Field label="Cuenta de alumno sin expediente vinculado" htmlFor={ids.link}>
+                    <select id={ids.link} className={inputClass} value={linkUserId} onChange={(e) => setLinkUserId(e.target.value)}>
+                      <option value="">Selecciona una cuenta…</option>
+                      {studentUsersWithoutProfile.data?.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.display_name}
+                          {user.username && ` (${user.username})`}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <button type="submit" disabled={!linkUserId || linkMutation.isPending} className={primaryBtn}>
+                  {linkMutation.isPending ? "Vinculando…" : "Vincular"}
+                </button>
+              </div>
+              {studentUsersWithoutProfile.data && studentUsersWithoutProfile.data.length === 0 && (
+                <p className="text-xs text-brand-700">No hay cuentas de alumno disponibles para vincular.</p>
+              )}
+              {linkMutation.isError && <ErrorState error={linkMutation.error} />}
+            </form>
+          )}
         </div>
       )}
     </Card>
@@ -626,6 +785,8 @@ type GuardianLinkForm = z.infer<typeof guardianLinkSchema>;
 // cuáles tutores están vinculados a este alumno puntual.
 function StudentGuardiansCard({ student }: { student: StudentProfile }) {
   const queryClient = useQueryClient();
+  const [confirmingRevokeId, setConfirmingRevokeId] = useState<string | null>(null);
+  const ids = { guardian: useId(), relationship: useId(), from: useId() };
   const guardians = useQuery<GuardianLink[]>({
     queryKey: ["students", student.id, "guardians"],
     queryFn: async () => (await apiClient.get(`/students/${student.id}/guardians`)).data,
@@ -660,103 +821,132 @@ function StudentGuardiansCard({ student }: { student: StudentProfile }) {
   const revokeMutation = useMutation({
     mutationFn: async (linkId: string) =>
       (await apiClient.delete(`/students/${student.id}/guardians/${linkId}`)).data,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setConfirmingRevokeId(null);
+      invalidate();
+    },
   });
 
   const active = guardians.data?.filter((g) => g.status === "active") ?? [];
 
   return (
-    <Card title="Tutores asignados">
+    <Card title="Tutores asignados" description="Los datos de contacto se editan en la ficha de cada tutor.">
       {guardians.isLoading && <LoadingState label="Cargando tutores…" />}
       {guardians.error && <ErrorState error={guardians.error} />}
       {guardians.data && active.length === 0 && (
-        <p className="mb-3 text-sm text-slate-500">Sin tutores asignados todavía.</p>
+        <p className="mb-4 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Sin tutores asignados todavía.
+        </p>
       )}
       {active.length > 0 && (
-        <ul className="mb-3 space-y-2">
+        <ul className="mb-4 grid gap-2 sm:grid-cols-2">
           {active.map((link) => (
-            <li key={link.id} className="flex items-start justify-between gap-2 text-sm">
-              <div className="min-w-0">
-                <Link
-                  to={`/admin/guardians?selected=${link.guardian_id}`}
-                  className="focus-ring hover:underline"
-                >
-                  {link.guardian_display_name ?? "Tutor eliminado"}
-                </Link>
-                <span className="ml-1 text-xs text-slate-500">({link.relationship_label})</span>
-                <p className="text-xs text-slate-500">
-                  <span className="text-slate-500">Tel.: </span>
-                  {link.guardian_phone ?? "Sin teléfono registrado"}
-                </p>
+            <li key={link.id} className="rounded-xl border border-brand-100 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 text-sm">
+                  <Link
+                    to={`/admin/guardians?selected=${link.guardian_id}`}
+                    className="focus-ring rounded font-semibold text-brand-800 underline-offset-2 hover:text-brand-900 hover:underline"
+                  >
+                    {link.guardian_display_name ?? "Tutor eliminado"}
+                  </Link>
+                  <p className="text-xs capitalize text-brand-700">{link.relationship_label}</p>
+                  <p className="mt-1 text-xs text-brand-800 tabular-nums">
+                    {link.guardian_phone ?? <span className="text-brand-600">Sin teléfono registrado</span>}
+                  </p>
+                </div>
+                {confirmingRevokeId !== link.id && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingRevokeId(link.id)}
+                    className="focus-ring shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                    aria-label={`Quitar a ${link.guardian_display_name ?? "este tutor"}`}
+                  >
+                    Quitar
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={revokeMutation.isPending}
-                onClick={() => revokeMutation.mutate(link.id)}
-                title="Quitar tutor"
-                aria-label={`Quitar a ${link.guardian_display_name ?? "este tutor"}`}
-                className="focus-ring shrink-0 rounded-md border border-slate-300 p-1 hover:bg-slate-100 disabled:opacity-60"
-              >
-                <CloseIcon className="h-3.5 w-3.5" />
-              </button>
+              {confirmingRevokeId === link.id && (
+                <div role="alertdialog" aria-label="Confirmar" className="mt-2 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-red-50 px-2.5 py-2">
+                  <span className="mr-auto text-xs text-red-800">¿Quitar este tutor del alumno?</span>
+                  <button type="button" onClick={() => setConfirmingRevokeId(null)}
+                    className="focus-ring rounded-full px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-white">
+                    Cancelar
+                  </button>
+                  <button type="button" className={dangerBtn} disabled={revokeMutation.isPending}
+                    onClick={() => revokeMutation.mutate(link.id)}>
+                    {revokeMutation.isPending ? "Quitando…" : "Sí, quitar"}
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
       )}
-      {revokeMutation.isError && <ErrorState error={revokeMutation.error} />}
+      {revokeMutation.isError && <div className="mb-3"><ErrorState error={revokeMutation.error} /></div>}
 
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="rounded-xl bg-brand-50/60 p-3 sm:p-4"
         noValidate
+        aria-label="Agregar tutor"
       >
-        <Field label="Tutor" error={errors.guardian_id?.message}>
-          <select className={inputClass} {...register("guardian_id")}>
-            <option value="">Selecciona…</option>
-            {guardianProfiles.data?.map((guardian) => (
-              <option key={guardian.id} value={guardian.id}>
-                {guardian.full_name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Relación" error={errors.relationship_label?.message}>
-          <input className={inputClass} {...register("relationship_label")} />
-        </Field>
-        <Field label="Desde" error={errors.valid_from?.message}>
-          <Controller
-            control={control}
-            name="valid_from"
-            render={({ field }) => (
-              <DatePicker
-                value={field.value ?? ""}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-                className={inputClass}
-              />
-            )}
-          />
-        </Field>
-        <div className="flex items-end">
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-          >
-            Agregar
-          </button>
+        <p className="mb-3 text-sm font-semibold text-brand-900">Agregar tutor</p>
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto] sm:items-start">
+          <Field label="Tutor" htmlFor={ids.guardian} error={errors.guardian_id?.message}>
+            <select id={ids.guardian} className={inputClass} aria-invalid={errors.guardian_id ? true : undefined}
+              {...register("guardian_id")}>
+              <option value="">Selecciona…</option>
+              {guardianProfiles.data?.map((guardian) => (
+                <option key={guardian.id} value={guardian.id}>
+                  {guardian.full_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Relación" htmlFor={ids.relationship} error={errors.relationship_label?.message}>
+            <input id={ids.relationship} className={inputClass} list={`${ids.relationship}-options`}
+              aria-invalid={errors.relationship_label ? true : undefined} {...register("relationship_label")} />
+            <datalist id={`${ids.relationship}-options`}>
+              {["madre/padre", "madre", "padre", "abuelo/a", "tío/a", "encargado/a"].map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Desde" htmlFor={ids.from} error={errors.valid_from?.message}>
+            <Controller
+              control={control}
+              name="valid_from"
+              render={({ field }) => (
+                <DatePicker
+                  id={ids.from}
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  className={inputClass}
+                  aria-invalid={errors.valid_from ? true : undefined}
+                />
+              )}
+            />
+          </Field>
+          <div className="sm:pt-[1.875rem]">
+            <button type="submit" disabled={isSubmitting || createMutation.isPending} className={`${primaryBtn} w-full`}>
+              <PlusIcon className="size-4" />
+              {createMutation.isPending ? "Agregando…" : "Agregar"}
+            </button>
+          </div>
         </div>
+        {createMutation.isError && <div className="mt-3"><ErrorState error={createMutation.error} /></div>}
+        {guardianProfiles.data && guardianProfiles.data.length === 0 && (
+          <p className="mt-3 text-xs text-brand-700">
+            Todavía no hay tutores registrados.{" "}
+            <Link to="/admin/guardians" className="focus-ring rounded font-medium underline">
+              Crear uno en Administración &gt; Tutores
+            </Link>
+            .
+          </p>
+        )}
       </form>
-      {createMutation.isError && <ErrorState error={createMutation.error} />}
-      {guardianProfiles.data && guardianProfiles.data.length === 0 && (
-        <p className="mt-2 text-xs text-slate-500">
-          Todavía no hay tutores registrados.{" "}
-          <Link to="/admin/guardians" className="underline">
-            Crear uno en Administración &gt; Tutores
-          </Link>
-          .
-        </p>
-      )}
     </Card>
   );
 }
@@ -779,29 +969,32 @@ function StudentHistoryCard({ student }: { student: StudentProfile }) {
   const sectionLabel = (id: string) => sections.data?.find((s) => s.id === id)?.name ?? id.slice(0, 8);
 
   return (
-    <Card title="Historial académico">
+    <Card title="Historial académico" description="Matrículas del alumno por año y sección.">
       {enrollments.isLoading && <LoadingState label="Cargando matrículas…" />}
       {enrollments.error && <ErrorState error={enrollments.error} />}
       {enrollments.data && enrollments.data.length === 0 && (
-        <p className="text-sm text-slate-500">Sin matrículas todavía.</p>
+        <p className="text-sm text-brand-700">
+          Sin matrículas todavía. Se matricula desde Administración &gt; Academia &gt; Inscripciones.
+        </p>
       )}
       {enrollments.data && enrollments.data.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="-mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full border-collapse">
-            <thead>
-              <tr className="border-b border-brand-100">
+            <caption className="sr-only">Historial de matrículas</caption>
+            <thead className="bg-brand-50">
+              <tr>
                 <th scope="col" className={th}>Año</th>
                 <th scope="col" className={th}>Sección</th>
                 <th scope="col" className={th}>Inicio</th>
                 <th scope="col" className={th}>Estado</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-brand-100">
               {enrollments.data.map((enrollment) => (
-                <tr key={enrollment.id} className="border-b border-slate-100">
-                  <td className={td}>{yearLabel(enrollment.academic_year_id)}</td>
+                <tr key={enrollment.id}>
+                  <td className={`${td} font-medium text-brand-900`}>{yearLabel(enrollment.academic_year_id)}</td>
                   <td className={td}>{sectionLabel(enrollment.section_id)}</td>
-                  <td className={td}>{formatDateOnly(enrollment.starts_on)}</td>
+                  <td className={`${td} tabular-nums`}>{formatDateOnly(enrollment.starts_on)}</td>
                   <td className={td}>
                     <StatusBadge status={enrollment.status} />
                   </td>

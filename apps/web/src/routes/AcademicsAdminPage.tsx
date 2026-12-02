@@ -48,16 +48,29 @@ type TabKey =
   | "enrollments"
   | "enrollment-batch";
 
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "years", label: "Años académicos" },
-  { key: "periods", label: "Períodos" },
-  { key: "grades", label: "Grados" },
-  { key: "subjects", label: "Materias" },
-  { key: "sections", label: "Secciones" },
-  { key: "courses", label: "Cursos" },
-  { key: "enrollments", label: "Inscripciones" },
-  { key: "enrollment-batch", label: "Matrícula masiva y cierre" },
+// Agrupadas en el orden en que se configura un año: primero la estructura,
+// después los cursos y la matrícula.
+const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
+  {
+    label: "Estructura",
+    tabs: [
+      { key: "years", label: "Años académicos" },
+      { key: "periods", label: "Períodos" },
+      { key: "grades", label: "Grados" },
+      { key: "subjects", label: "Materias" },
+      { key: "sections", label: "Secciones" },
+    ],
+  },
+  {
+    label: "Cursos y matrícula",
+    tabs: [
+      { key: "courses", label: "Cursos" },
+      { key: "enrollments", label: "Inscripciones" },
+      { key: "enrollment-batch", label: "Matrícula masiva y cierre" },
+    ],
+  },
 ];
+const TABS = TAB_GROUPS.flatMap((group) => group.tabs);
 
 function useAcademicYears(enabled = true) {
   const { activeSchoolId, me } = useAuth();
@@ -105,55 +118,94 @@ export function AcademicsAdminPage() {
     );
   }
 
+  const activeIndex = Math.max(0, TABS.findIndex((t) => t.key === tab));
+  const selectedYear = years.data?.find((year) => year.id === yearId);
+
+  function focusTab(index: number) {
+    const next = TABS[(index + TABS.length) % TABS.length];
+    setOption("tab", next.key);
+    requestAnimationFrame(() => document.getElementById(`academics-tab-${next.key}`)?.focus());
+  }
+
   return (
-    <div className="space-y-4">
-      <Breadcrumbs items={[{ label: "Administración", to: "/admin" }, { label: "Academia" }]} />
+    <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-brand-900">Academia</h1>
-        <p className="text-sm text-brand-700">
-          Gestiona años académicos, períodos, grados, materias, secciones, cursos e
-          inscripciones. La rúbrica de evaluación de cada materia se vincula y configura por
-          grado, en la pestaña "Grados".
-        </p>
-      </div>
-
-      <div className="rounded-xl border border-brand-100 bg-white p-4">
-        <div className="max-w-xs">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Año académico de trabajo</span>
-            <select className={inputClass} value={yearId} disabled={years.isLoading || years.isError}
-              onChange={(event) => setOption("anio", event.target.value)}>
-              <option value="">Todos los años</option>
-              {[...(years.data ?? [])].sort((a, b) => b.starts_on.localeCompare(a.starts_on)).map((year) => (
-                <option key={year.id} value={year.id}>
-                  {year.label}{year.status === "archived" ? " (archivado)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+        <Breadcrumbs items={[{ label: "Administración", to: "/admin" }, { label: "Academia" }]} />
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-2xl font-bold text-brand-900">Academia</h1>
+            <p className="mt-1 text-sm text-brand-700">
+              Estructura académica del colegio: años, períodos, grados, materias, secciones, cursos y matrícula.
+              Las rúbricas de cada materia se configuran por grado, en la pestaña «Grados».
+            </p>
+          </div>
+          <div className="lg:w-72 lg:shrink-0">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-brand-900">Año académico de trabajo</span>
+              <select className={inputClass} value={yearId} disabled={years.isLoading || years.isError}
+                onChange={(event) => setOption("anio", event.target.value)}>
+                <option value="">Todos los años</option>
+                {[...(years.data ?? [])].sort((a, b) => b.starts_on.localeCompare(a.starts_on)).map((year) => (
+                  <option key={year.id} value={year.id}>
+                    {year.label}{year.status === "archived" ? " (archivado)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
-        {years.isError && <ErrorState error={years.error} />}
+        {years.isError && <div className="mt-3"><ErrorState error={years.error} /></div>}
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-brand-100" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setOption("tab", t.key)}
-            className={`focus-ring rounded-t-md px-3 py-2 text-sm font-medium ${
-              tab === t.key
-                ? "border-b-2 border-brand-600 text-brand-900"
-                : "text-brand-700 hover:text-brand-900"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <nav aria-label="Secciones de Academia" className="-mx-1 overflow-x-auto px-1 pb-1">
+        <div role="tablist" aria-label="Academia" className="flex min-w-max items-stretch gap-3 rounded-2xl border border-brand-100 bg-white p-1.5 shadow-sm"
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") { event.preventDefault(); focusTab(activeIndex + 1); }
+            if (event.key === "ArrowLeft") { event.preventDefault(); focusTab(activeIndex - 1); }
+            if (event.key === "Home") { event.preventDefault(); focusTab(0); }
+            if (event.key === "End") { event.preventDefault(); focusTab(TABS.length - 1); }
+          }}>
+          {TAB_GROUPS.map((group, groupIndex) => (
+            <div key={group.label} role="presentation" className={`flex items-center gap-1 ${groupIndex > 0 ? "border-l border-brand-100 pl-3" : ""}`}>
+              <span aria-hidden="true" className="hidden px-2 text-[11px] font-semibold uppercase tracking-wide text-brand-500 xl:inline">
+                {group.label}
+              </span>
+              {group.tabs.map((t) => (
+                <button
+                  key={t.key}
+                  id={`academics-tab-${t.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.key}
+                  aria-controls="academics-tabpanel"
+                  tabIndex={tab === t.key ? 0 : -1}
+                  onClick={() => setOption("tab", t.key)}
+                  className={`focus-ring inline-flex min-h-10 items-center whitespace-nowrap rounded-xl px-3.5 text-sm font-medium motion-safe:transition-colors ${
+                    tab === t.key ? "bg-brand-800 text-white shadow-sm" : "text-brand-700 hover:bg-brand-50 hover:text-brand-900"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </nav>
 
+      {selectedYear && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-brand-700">
+          Mostrando solo datos de
+          <span className="inline-flex items-center gap-1 rounded-full bg-brand-100 py-0.5 pl-3 pr-1 font-medium text-brand-900">
+            {selectedYear.label}
+            <button type="button" aria-label="Ver todos los años" onClick={() => setOption("anio", "")}
+              className="focus-ring grid size-6 place-items-center rounded-full hover:bg-brand-200">
+              <CloseIcon className="size-3.5" />
+            </button>
+          </span>
+        </p>
+      )}
+
+      <div id="academics-tabpanel" role="tabpanel" aria-labelledby={`academics-tab-${TABS[activeIndex].key}`}>
       <Fragment key={`${activeSchoolId}:${yearId}`}>
         {tab === "years" && <AcademicYearsSection yearId={yearId} />}
         {tab === "periods" && <GradingPeriodsSection yearId={yearId} />}
@@ -166,16 +218,29 @@ export function AcademicsAdminPage() {
           <BulkEnrollmentSection canEnroll={permissions?.permissions.includes("enrollment:manage") ?? false} yearId={yearId} />
         )}
       </Fragment>
+      </div>
     </div>
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  const headingId = useId();
   return (
-    <section className="rounded-xl border border-brand-100 bg-white p-4">
-      <h2 className="mb-3 text-sm font-semibold text-brand-900">{title}</h2>
-      {children}
+    <section aria-labelledby={headingId} className="rounded-2xl border border-brand-100 bg-white shadow-sm">
+      <header className="border-b border-brand-100 px-4 py-3 sm:px-5">
+        <h2 id={headingId} className="font-display text-lg font-semibold text-brand-900">{title}</h2>
+        {description && <p className="mt-0.5 text-sm text-brand-700">{description}</p>}
+      </header>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
+  );
+}
+
+function EmptyNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="mt-4 rounded-xl border border-dashed border-brand-200 px-4 py-6 text-center text-sm text-brand-700">
+      {children}
+    </p>
   );
 }
 
@@ -190,19 +255,28 @@ function Field({
 }) {
   return (
     <div>
-      <label className="mb-1 block text-xs font-medium text-slate-600">{label}</label>
+      <label className="mb-1.5 block text-sm font-medium text-brand-900">{label}</label>
       {children}
-      {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   );
 }
 
-const inputClass = "focus-ring w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm";
-const th = "px-2 py-1.5 text-left text-xs font-medium text-brand-700";
-const td = "px-2 py-1.5 text-sm text-slate-700";
+const inputClass =
+  "focus-ring block min-h-10 w-full rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm text-brand-900 shadow-xs hover:border-brand-300 disabled:bg-brand-50 aria-invalid:border-red-400";
+const th = "bg-brand-50 px-3 py-2.5 text-left text-xs font-semibold text-brand-900";
+const td = "px-3 py-2.5 text-sm text-brand-800";
 const rowActionBtn =
-  "admin-row-action focus-ring";
-const rowIconBtn = "admin-row-action focus-ring font-semibold text-brand-700";
+  "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-brand-200 bg-white px-3 text-sm font-medium text-brand-800 hover:border-brand-300 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50";
+const rowIconBtn = rowActionBtn;
+const primaryBtn =
+  "focus-ring inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-brand-800 px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50";
+const dangerBtn =
+  "focus-ring inline-flex min-h-9 items-center justify-center rounded-full bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60";
+const dangerGhostBtn =
+  "focus-ring inline-flex min-h-9 items-center justify-center rounded-full px-3 text-sm font-medium text-red-700 hover:bg-red-50";
+const tableWrap = "mt-4 overflow-x-auto rounded-xl border border-brand-100";
+const rowClass = "border-b border-brand-50 last:border-0 hover:bg-brand-50/40";
 
 function ArchiveActivateButtons({
   status,
@@ -270,12 +344,13 @@ function AcademicYearsSection({ yearId }: { yearId: string }) {
   });
 
   return (
-    <Card title="Años académicos">
+    <Card title="Años académicos" description="Define el calendario de cada año escolar. Archivar un año lo oculta de las listas sin borrar su historial.">
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-4"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nuevo año académico</p>
         <Field label="Etiqueta (ej. 2027)" error={errors.label?.message}>
           <input className={inputClass} {...register("label")} />
         </Field>
@@ -301,7 +376,7 @@ function AcademicYearsSection({ yearId }: { yearId: string }) {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={`${primaryBtn} w-full`}
           >
             Crear
           </button>
@@ -311,10 +386,10 @@ function AcademicYearsSection({ yearId }: { yearId: string }) {
 
       {isLoading && <LoadingState label="Cargando años…" />}
       {error && <ErrorState error={error} />}
-      {data && data.length === 0 && <p className="mt-3 text-sm text-slate-500">Sin años todavía.</p>}
+      {data && data.length === 0 && <EmptyNote>Sin años todavía.</EmptyNote>}
       {data && data.length > 0 && (
-        <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-brand-100">
               <th scope="col" className={th}>Etiqueta</th>
@@ -326,7 +401,7 @@ function AcademicYearsSection({ yearId }: { yearId: string }) {
           </thead>
           <tbody>
             {data.map((year) => (
-                <tr key={year.id} className="border-b border-slate-100">
+                <tr key={year.id} className={rowClass}>
                   <td className={td}>{year.label}</td>
                   <td className={td}>{formatDateOnly(year.starts_on)}</td>
                   <td className={td}>{formatDateOnly(year.ends_on)}</td>
@@ -426,11 +501,11 @@ function YearEditDialog({
               )}
             />
           </Field>
-          <div className="col-span-full flex flex-wrap items-end justify-end gap-2">
+          <div className="col-span-full flex flex-row-reverse flex-wrap items-center justify-start gap-2 border-t border-brand-100 pt-4">
             <button
               type="submit"
               disabled={mutation.isPending}
-              className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              className={primaryBtn}
             >
               {mutation.isPending ? "Guardando…" : "Guardar cambios"}
             </button>
@@ -490,14 +565,14 @@ function GradingPeriodsSection({ yearId }: { yearId: string }) {
   const canCreate = (years.data?.length ?? 0) > 0;
 
   return (
-    <Card title="Períodos">
+    <Card title="Períodos" description="Bimestres o trimestres de cada año. Las rúbricas y notas se registran por período.">
       {!canCreate && (
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-4 rounded-lg bg-brand-50/70 px-3 py-2 text-sm text-brand-800">
           Crea al menos un año académico antes de agregar períodos.
         </p>
       )}
       <button type="button" disabled={!canCreate} onClick={() => setIsCreating(true)}
-        className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
+        className={primaryBtn}>
         Agregar período
       </button>
       {isCreating && (
@@ -512,10 +587,10 @@ function GradingPeriodsSection({ yearId }: { yearId: string }) {
 
       {isLoading && <LoadingState label="Cargando períodos…" />}
       {error && <ErrorState error={error} />}
-      {data && data.length === 0 && <p className="mt-3 text-sm text-slate-500">{yearId ? "Sin períodos en este año académico." : "Sin períodos todavía."}</p>}
+      {data && data.length === 0 && <EmptyNote>{yearId ? "Sin períodos en este año académico." : "Sin períodos todavía."}</EmptyNote>}
       {data && data.length > 0 && (
-        <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-brand-100">
               <th scope="col" className={th}>Año</th>
@@ -528,7 +603,7 @@ function GradingPeriodsSection({ yearId }: { yearId: string }) {
           </thead>
           <tbody>
             {data.map((period) => (
-                <tr key={period.id} className="border-b border-slate-100">
+                <tr key={period.id} className={rowClass}>
                   <td className={td}>{yearLabel(period.academic_year_id)}</td>
                   <td className={td}>{period.name}</td>
                   <td className={td}>{formatDateOnly(period.starts_on)}</td>
@@ -629,11 +704,11 @@ function PeriodEditDialog({
               )}
             />
           </Field>
-          <div className="col-span-full flex flex-wrap items-end justify-end gap-2">
+          <div className="col-span-full flex flex-row-reverse flex-wrap items-center justify-start gap-2 border-t border-brand-100 pt-4">
             <button
               type="submit"
               disabled={mutation.isPending}
-              className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              className={primaryBtn}
             >
               {mutation.isPending ? "Guardando…" : "Guardar cambios"}
             </button>
@@ -700,12 +775,13 @@ function GradeLevelsSection({ yearId }: { yearId: string }) {
   });
 
   return (
-    <Card title="Grados">
+    <Card title="Grados" description="Niveles del colegio (p. ej. Sexto grado). Desde «Materias y rúbricas» se vinculan las materias de cada grado.">
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-4"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nuevo grado</p>
         <Field label="Nombre (ej. Sexto grado)" error={errors.name?.message}>
           <input className={inputClass} {...register("name")} />
         </Field>
@@ -716,7 +792,7 @@ function GradeLevelsSection({ yearId }: { yearId: string }) {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={primaryBtn}
           >
             Crear
           </button>
@@ -726,10 +802,10 @@ function GradeLevelsSection({ yearId }: { yearId: string }) {
 
       {isLoading && <LoadingState label="Cargando grados…" />}
       {error && <ErrorState error={error} />}
-      {data && data.length === 0 && <p className="mt-3 text-sm text-slate-500">Sin grados todavía.</p>}
+      {data && data.length === 0 && <EmptyNote>Sin grados todavía.</EmptyNote>}
       {data && data.length > 0 && (
-        <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-brand-100">
               <th scope="col" className={th}>Nombre</th>
@@ -743,7 +819,7 @@ function GradeLevelsSection({ yearId }: { yearId: string }) {
               .slice()
               .sort((a, b) => a.sort_order - b.sort_order)
               .map((grade) => (
-                <tr key={grade.id} className="border-b border-slate-100">
+                <tr key={grade.id} className={rowClass}>
                   <td className={td}>{grade.name}</td>
                   <td className={td}>{grade.sort_order}</td>
                   <td className={td}><StatusBadge status={grade.status} /></td>
@@ -809,23 +885,23 @@ function AcademicDialog({ title, subtitle, children, onClose, busy = false }: {
 
   return (
     <dialog ref={dialog} aria-labelledby={titleId}
-      className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-4xl overflow-visible rounded-xl bg-white text-brand-900 shadow-xl backdrop:bg-slate-900/40"
+      className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-4xl overflow-visible rounded-2xl bg-white text-brand-900 shadow-2xl backdrop:bg-brand-900/50 backdrop:backdrop-blur-[2px]"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) dismiss();
       }}>
-      <div className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-xl">
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-brand-100 p-4">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-brand-100 bg-brand-50/50 px-5 py-4">
           <div className="min-w-0">
             <h2 id={titleId} className="break-words font-display text-lg font-semibold">{title}</h2>
             {subtitle}
           </div>
           <button type="button" aria-label="Cerrar" onClick={dismiss} disabled={busy}
-            className="focus-ring shrink-0 rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+            className="focus-ring grid size-9 shrink-0 place-items-center rounded-full text-brand-700 hover:bg-brand-100 disabled:opacity-50">
             <CloseIcon />
           </button>
         </header>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">{children}</div>
       </div>
     </dialog>
   );
@@ -861,21 +937,21 @@ function GradeEditDialog({ grade, yearId, focusSubjects, onClose, onSaved }: {
       })}>
         <fieldset className="grid items-start gap-3 sm:grid-cols-[1fr_8rem_auto]" disabled={save.isPending}>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor={`${id}-name`}>Nombre del grado</label>
+            <label className="mb-1.5 block text-sm font-medium text-brand-900" htmlFor={`${id}-name`}>Nombre del grado</label>
             <input id={`${id}-name`} className={inputClass} autoFocus={!focusSubjects}
               aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? `${id}-name-error` : undefined}
               {...register("name")} />
             {errors.name && <p id={`${id}-name-error`} role="alert" className="mt-1 text-xs text-red-700">{errors.name.message}</p>}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor={`${id}-order`}>Orden</label>
+            <label className="mb-1.5 block text-sm font-medium text-brand-900" htmlFor={`${id}-order`}>Orden</label>
             <input id={`${id}-order`} type="number" min={1} step={1} className={inputClass}
               aria-invalid={Boolean(errors.sort_order)} aria-describedby={errors.sort_order ? `${id}-order-error` : undefined}
               {...register("sort_order")} />
             {errors.sort_order && <p id={`${id}-order-error`} role="alert" className="mt-1 text-xs text-red-700">{errors.sort_order.message}</p>}
           </div>
           <button type="submit" disabled={!isDirty || save.isPending}
-            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60 sm:mt-5">
+            className={`${primaryBtn} sm:mt-[1.875rem]`}>
             {save.isPending ? "Guardando…" : "Guardar grado"}
           </button>
         </fieldset>
@@ -988,7 +1064,7 @@ function GradeSubjectsPanel({ gradeLevel, yearId, focusSearch }: {
       {isLoading && <LoadingState label="Cargando materias…" />}
       {loadError && <ErrorState error={loadError} />}
       {!isLoading && !loadError && rows.length === 0 && (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-brand-700">
           {yearId ? "Este grado no tiene materias asociadas en el año seleccionado." : "Este grado todavía no tiene materias asociadas."}
         </p>
       )}
@@ -1015,7 +1091,7 @@ function GradeSubjectsPanel({ gradeLevel, yearId, focusSearch }: {
             </select>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p role="status" className="text-xs text-slate-600">{matchingRows.length} de {rows.length} materias</p>
+            <p role="status" className="text-xs text-brand-700">{matchingRows.length} de {rows.length} materias</p>
             {(search || filterYear || filterStatus) && (
               <button type="button" className={rowActionBtn} onClick={() => {
                 setSearch("");
@@ -1024,11 +1100,11 @@ function GradeSubjectsPanel({ gradeLevel, yearId, focusSearch }: {
               }}>Limpiar filtros</button>
             )}
           </div>
-          {matchingRows.length === 0 && <p className="text-sm text-slate-600">No hay materias que coincidan con los filtros.</p>}
+          {matchingRows.length === 0 && <p className="text-sm text-brand-700">No hay materias que coincidan con los filtros.</p>}
         </>
       )}
       {!isLoading && !loadError && matchingRows.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
+        <div className={tableWrap}>
           <table aria-label="Materias asociadas" className="w-full border-collapse">
             <thead>
               <tr className="border-b border-brand-100">
@@ -1062,11 +1138,11 @@ function GradeSubjectsPanel({ gradeLevel, yearId, focusSearch }: {
       )}
       {statusMutation.isError && <ErrorState error={statusMutation.error} />}
 
-      <details className="rounded-lg border border-brand-100 p-3">
-        <summary className="focus-ring cursor-pointer text-sm font-medium text-brand-900">Vincular materia</summary>
+      <details className="rounded-xl border border-brand-100 bg-brand-50/50 p-4">
+        <summary className="focus-ring cursor-pointer rounded text-sm font-semibold text-brand-900">Vincular materia</summary>
         <div className="mt-3">
           {!canCreate && (
-            <p className="mb-2 text-xs text-slate-500">
+            <p className="mb-2 text-xs text-brand-600">
               Crea al menos un año académico y una materia (pestaña "Materias") antes de vincularlas
               a este grado.
             </p>
@@ -1100,7 +1176,7 @@ function GradeSubjectsPanel({ gradeLevel, yearId, focusSearch }: {
               <button
                 type="submit"
                 disabled={isSubmitting || !canCreate}
-                className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                className={`${primaryBtn} w-full`}
               >
                 Vincular materia
               </button>
@@ -1174,10 +1250,10 @@ function SubjectGradeLevelRow({
   onActivate: () => void;
 }) {
   return (
-    <tr className="border-b border-slate-100">
+    <tr className={rowClass}>
       <td className={td}>
         <p className="font-medium">{subjectName(row.subject_id)}</p>
-        {subjectCode && <p className="text-xs text-slate-500">{subjectCode}</p>}
+        {subjectCode && <p className="text-xs text-brand-600">{subjectCode}</p>}
       </td>
       <td className={td}>{yearLabel(row.academic_year_id)}</td>
       <td className={td}>
@@ -1267,7 +1343,7 @@ function SubjectDetailModal({
   return (
     <AcademicDialog
       title={subjectName(row.subject_id)}
-      subtitle={<p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+      subtitle={<p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-brand-700">
         {gradeLevel.name} · {yearLabel(row.academic_year_id)} <StatusBadge status={row.status} />
       </p>}
       onClose={onClose}
@@ -1278,11 +1354,11 @@ function SubjectDetailModal({
           Cursos vinculados ({linkedCourses.length})
         </h3>
         {linkedCourses.length === 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-brand-600">
             Todavía no hay cursos de {subjectName(row.subject_id)} para este grado/año.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className={tableWrap}>
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-brand-100">
@@ -1298,7 +1374,7 @@ function SubjectDetailModal({
                 {linkedCourses.map((course) => {
                   const section = sections.find((s) => s.id === course.section_id);
                   return (
-                    <tr key={course.id} className="border-b border-slate-100">
+                    <tr key={course.id} className={rowClass}>
                       <td className={td}>{section ? section.name : course.section_id.slice(0, 8)}</td>
                       <td className={td}>{teacherNames(course)}</td>
                       <td className={td}>{COURSE_MODALITY_LABELS[course.modality]}</td>
@@ -1360,7 +1436,7 @@ function SubjectDetailModal({
                 </select>
               </Field>
               {eligibleSections.length === 0 && (
-                <p className="text-xs text-slate-500 sm:col-span-4">
+                <p className="text-xs text-brand-600 sm:col-span-4">
                   No hay secciones de {gradeLevel.name} para el año de esta materia; crea una
                   en la pestaña "Secciones" primero.
                 </p>
@@ -1369,7 +1445,7 @@ function SubjectDetailModal({
                 <button
                   type="submit"
                   disabled={isSubmitting || eligibleSections.length === 0}
-                  className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                  className={primaryBtn}
                 >
                   Crear curso
                 </button>
@@ -1528,7 +1604,7 @@ function RubricPanel({
     return (
       <>
         <h3 className="mb-2 text-sm font-semibold text-brand-900">Rúbrica de evaluación</h3>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-brand-600">
           Crea al menos un período (pestaña "Períodos") para este año académico antes de definir
           una rúbrica.
         </p>
@@ -1560,12 +1636,12 @@ function RubricPanel({
 
       {!rubrics.isLoading && !rubric && (
         <div>
-          <p className="mb-2 text-xs text-slate-500">Todavía no hay rúbrica para este período.</p>
+          <p className="mb-2 text-xs text-brand-600">Todavía no hay rúbrica para este período.</p>
           <button
             type="button"
             onClick={() => createRubricMutation.mutate()}
             disabled={createRubricMutation.isPending}
-            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={primaryBtn}
           >
             Crear rúbrica para este período
           </button>
@@ -1585,12 +1661,12 @@ function RubricPanel({
             />
             {confirmingDelete ? (
               <>
-                <span className="text-xs text-slate-600">¿Eliminar esta rúbrica?</span>
+                <span className="text-xs text-brand-700">¿Eliminar esta rúbrica?</span>
                 <button
                   type="button"
                   onClick={() => deleteRubricMutation.mutate()}
                   disabled={deleteRubricMutation.isPending}
-                  className="focus-ring rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                  className={dangerBtn}
                 >
                   Sí, eliminar
                 </button>
@@ -1606,7 +1682,7 @@ function RubricPanel({
               <button
                 type="button"
                 onClick={() => setConfirmingDelete(true)}
-                className="focus-ring rounded-md border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+                className={dangerGhostBtn}
               >
                 Eliminar rúbrica
               </button>
@@ -1617,10 +1693,10 @@ function RubricPanel({
           {criteria.isLoading && <LoadingState label="Cargando criterios…" />}
           {criteria.error && <ErrorState error={criteria.error} />}
           {criteria.data && criteria.data.length === 0 && (
-            <p className="mb-2 text-xs text-slate-500">Esta rúbrica todavía no tiene criterios.</p>
+            <p className="mb-2 text-xs text-brand-600">Esta rúbrica todavía no tiene criterios.</p>
           )}
           {criteria.data && criteria.data.length > 0 && (
-            <div className="mb-2 overflow-x-auto">
+            <div className={tableWrap}>
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-brand-100">
@@ -1632,7 +1708,7 @@ function RubricPanel({
                 </thead>
                 <tbody>
                   {criteria.data.map((criterion) => (
-                    <tr key={criterion.id} className="border-b border-slate-100">
+                    <tr key={criterion.id} className={rowClass}>
                       <td className={td}>{criterion.name}</td>
                       <td className={td}>{criterion.max_points}</td>
                       <td className={td}>
@@ -1654,14 +1730,14 @@ function RubricPanel({
                   ))}
                 </tbody>
               </table>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-brand-600">
                 Escala total (criterios activos): {totalPoints} puntos.
               </p>
             </div>
           )}
 
           {remainingPoints === 0 ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-brand-600">
               Esta rúbrica ya alcanzó el máximo de {MAX_RUBRIC_TOTAL_POINTS} puntos entre sus
               criterios activos. Archiva o reduce uno para agregar otro.
             </p>
@@ -1691,7 +1767,7 @@ function RubricPanel({
               <button
                 type="submit"
                 disabled={isSubmitting || addCriterionMutation.isPending}
-                className="focus-ring w-full rounded-md border border-brand-200 px-3 py-1.5 text-xs font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-60"
+                className={`${rowActionBtn} min-h-10 w-full`}
               >
                 + Agregar criterio
               </button>
@@ -1744,16 +1820,17 @@ function SubjectsSection() {
   });
 
   return (
-    <Card title="Materias">
-      <p className="mb-3 text-xs text-slate-500">
+    <Card title="Materias" description="Catálogo de materias del colegio. Se asocian a cada grado desde la pestaña Grados.">
+      <p className="mb-4 rounded-lg bg-brand-50/70 px-3 py-2 text-sm text-brand-800">
         Este es el catálogo general del colegio (código y nombre). Para vincular una materia a
         un grado y configurar su rúbrica de evaluación, ve a la pestaña "Grados".
       </p>
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-4"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nueva materia</p>
         <Field label="Código (ej. MAT6)" error={errors.code?.message}>
           <input className={inputClass} {...register("code")} />
         </Field>
@@ -1764,7 +1841,7 @@ function SubjectsSection() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={primaryBtn}
           >
             Crear
           </button>
@@ -1775,11 +1852,11 @@ function SubjectsSection() {
       {isLoading && <LoadingState label="Cargando materias…" />}
       {error && <ErrorState error={error} />}
       {data && data.length === 0 && (
-        <p className="mt-3 text-sm text-slate-500">Sin materias todavía.</p>
+        <EmptyNote>Sin materias todavía.</EmptyNote>
       )}
       {data && data.length > 0 && (
-        <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-brand-100">
               <th scope="col" className={th}>Código</th>
@@ -1790,7 +1867,7 @@ function SubjectsSection() {
           </thead>
           <tbody>
             {data.map((subject) => (
-                <tr key={subject.id} className="border-b border-slate-100">
+                <tr key={subject.id} className={rowClass}>
                   <td className={td}>{subject.code}</td>
                   <td className={td}>{subject.name}</td>
                   <td className={td}>
@@ -1875,11 +1952,11 @@ function SubjectEditDialog({
           <Field label="Nombre" error={errors.name?.message}>
             <input className={inputClass} {...register("name")} />
           </Field>
-          <div className="col-span-full flex flex-wrap items-end justify-end gap-2 sm:col-span-2">
+          <div className="col-span-full flex flex-row-reverse flex-wrap items-center justify-start gap-2 border-t border-brand-100 pt-4">
             <button
               type="submit"
               disabled={mutation.isPending}
-              className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              className={primaryBtn}
             >
               {mutation.isPending ? "Guardando…" : "Guardar cambios"}
             </button>
@@ -1952,17 +2029,18 @@ function SectionsSection({ yearId }: { yearId: string }) {
   const canCreate = (years.data?.length ?? 0) > 0 && (grades.data?.length ?? 0) > 0;
 
   return (
-    <Card title="Secciones">
+    <Card title="Secciones" description="Grupos de alumnos de un grado en un año (p. ej. 6.° A).">
       {!canCreate && (
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-4 rounded-lg bg-brand-50/70 px-3 py-2 text-sm text-brand-800">
           Crea al menos un año académico y un grado antes de agregar secciones.
         </p>
       )}
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-4"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nueva sección</p>
         <Field label="Año académico" error={errors.academic_year_id?.message}>
           <select className={inputClass} {...register("academic_year_id")}>
             <option value="">Selecciona…</option>
@@ -1990,7 +2068,7 @@ function SectionsSection({ yearId }: { yearId: string }) {
           <button
             type="submit"
             disabled={isSubmitting || !canCreate}
-            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={`${primaryBtn} w-full`}
           >
             Crear
           </button>
@@ -2001,11 +2079,11 @@ function SectionsSection({ yearId }: { yearId: string }) {
       {isLoading && <LoadingState label="Cargando secciones…" />}
       {error && <ErrorState error={error} />}
       {data && data.length === 0 && (
-        <p className="mt-3 text-sm text-slate-500">{yearId ? "Sin secciones en este año académico." : "Sin secciones todavía."}</p>
+        <EmptyNote>{yearId ? "Sin secciones en este año académico." : "Sin secciones todavía."}</EmptyNote>
       )}
       {data && data.length > 0 && (
-        <div className="overflow-x-auto">
-        <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-brand-100">
               <th scope="col" className={th}>Año</th>
@@ -2017,7 +2095,7 @@ function SectionsSection({ yearId }: { yearId: string }) {
           </thead>
           <tbody>
             {data.map((section) => (
-                <tr key={section.id} className="border-b border-slate-100">
+                <tr key={section.id} className={rowClass}>
                   <td className={td}>{yearLabel(section.academic_year_id)}</td>
                   <td className={td}>{gradeName(section.grade_level_id)}</td>
                   <td className={td}>{section.name}</td>
@@ -2128,11 +2206,11 @@ function SectionEditDialog({
           <Field label="Nombre" error={errors.name?.message}>
             <input className={inputClass} {...register("name")} />
           </Field>
-          <div className="col-span-full flex flex-wrap items-end justify-end gap-2">
+          <div className="col-span-full flex flex-row-reverse flex-wrap items-center justify-start gap-2 border-t border-brand-100 pt-4">
             <button
               type="submit"
               disabled={mutation.isPending}
-              className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              className={primaryBtn}
             >
               {mutation.isPending ? "Guardando…" : "Guardar cambios"}
             </button>
@@ -2299,17 +2377,18 @@ function CoursesSection({ yearId }: { yearId: string }) {
     (availableSubjects?.length ?? 0) > 0;
 
   return (
-    <Card title="Cursos">
+    <Card title="Cursos" description="Una materia dictada a una sección, con fechas, modalidad, docentes y horario.">
       {!canCreate && (
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-4 rounded-lg bg-brand-50/70 px-3 py-2 text-sm text-brand-800">
           Configura una sección y vincula una materia a su grado en el año correspondiente antes de crear cursos.
         </p>
       )}
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-3"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-3"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nuevo curso</p>
         <Field label="Año académico" error={errors.academic_year_id?.message}>
           <select className={inputClass} {...register("academic_year_id", { onChange: () => {
             setValue("section_id", "");
@@ -2374,7 +2453,7 @@ function CoursesSection({ yearId }: { yearId: string }) {
           <button
             type="submit"
             disabled={isSubmitting || !canCreate}
-            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={`${primaryBtn} w-full`}
           >
             Crear
           </button>
@@ -2388,13 +2467,13 @@ function CoursesSection({ yearId }: { yearId: string }) {
         <div className="mt-5"><CourseYearControls state={yearView} showYearFilter={false} /></div>
       )}
       {data && yearView.count === 0 && (
-        <p className="mt-3 text-sm text-slate-500">
+        <EmptyNote>
           {yearId ? "No hay cursos en este año académico." : "Sin cursos todavía."}
-        </p>
+        </EmptyNote>
       )}
       {yearView.count > 0 && (
-        <div className="overflow-x-auto">
-          <table className="mt-3 w-full border-collapse">
+        <div className={tableWrap}>
+          <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-brand-100">
                 <th scope="col" className={th}>Materia</th>
@@ -2412,8 +2491,8 @@ function CoursesSection({ yearId }: { yearId: string }) {
               {yearView.groups.map((group) => (
                 <Fragment key={group.id}>
                   {group.label && (
-                    <tr className="bg-brand-50">
-                      <th colSpan={9} className="px-3 py-2 text-left text-sm font-semibold text-brand-900">
+                    <tr className="border-y border-brand-100 bg-brand-100/50">
+                      <th colSpan={9} scope="colgroup" className="px-3 py-2 text-left text-sm font-semibold text-brand-900">
                         {group.label} · {group.courses.length}
                       </th>
                     </tr>
@@ -2506,7 +2585,7 @@ function CourseRows({
 
   return (
     <>
-      <tr className="border-b border-slate-100">
+      <tr className={rowClass}>
         <td className={td}>{subjectGradeLevelLabel(course.subject_grade_level_id)}</td>
         <td className={td}>{sectionLabel(course.section_id)}</td>
         <td className={td}>{yearLabel(course.academic_year_id)}</td>
@@ -2514,7 +2593,7 @@ function CourseRows({
           {course.teacher_user_ids.length > 0 ? (
             course.teacher_user_ids.map(teacherName).join(", ")
           ) : (
-            <span className="text-amber-700">Sin asignar</span>
+            <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">Sin asignar</span>
           )}
         </td>
         <td className={td}>{COURSE_MODALITY_LABELS[course.modality]}</td>
@@ -2539,8 +2618,8 @@ function CourseRows({
         </td>
       </tr>
       {expanded && (
-        <tr className="border-b border-slate-100 bg-brand-50/40">
-          <td colSpan={9} className="space-y-3 p-3">
+        <tr className="border-b border-brand-100 bg-brand-50/60">
+          <td colSpan={9} className="space-y-4 p-4">
             <form
               onSubmit={handleSubmit((values) => updateMutation.mutate(values))}
               className="grid gap-2 sm:grid-cols-3"
@@ -2577,7 +2656,7 @@ function CourseRows({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                  className={`${primaryBtn} w-full`}
                 >
                   Guardar
                 </button>
@@ -2594,7 +2673,7 @@ function CourseRows({
             )}
 
             <div className="border-t border-brand-100 pt-2">
-              <p className="mb-1 text-xs font-medium text-brand-700">
+              <p className="mb-2 text-sm font-semibold text-brand-900">
                 Asignar / cambiar docente encargado
               </p>
               <div className="flex flex-wrap items-center gap-2">
@@ -2614,7 +2693,7 @@ function CourseRows({
                   type="button"
                   disabled={!teacherToAssign || assignTeacherMutation.isPending}
                   onClick={() => assignTeacherMutation.mutate(teacherToAssign)}
-                  className={`${rowActionBtn} disabled:opacity-60`}
+                  className={rowActionBtn}
                 >
                   Asignar
                 </button>
@@ -2655,7 +2734,7 @@ function CourseScheduleEditor({
 
   return (
     <div className="border-t border-brand-100 pt-2">
-      <p className="mb-1 text-xs font-medium text-brand-700">
+      <p className="mb-2 text-sm font-semibold text-brand-900">
         Horario de clases {modality === "mixto" && "(franjas presenciales)"}
       </p>
       {isLoading && <LoadingState label="Cargando horario…" />}
@@ -2710,7 +2789,7 @@ function CourseScheduleForm({
 
   return (
     <div>
-      {slots.length === 0 && <p className="mb-2 text-xs text-slate-500">Sin franjas todavía.</p>}
+      {slots.length === 0 && <p className="mb-2 text-xs text-brand-600">Sin franjas todavía.</p>}
       <div className="space-y-2">
         {slots.map((slot, index) => (
           <div key={index} className="flex flex-wrap items-end gap-2">
@@ -2764,7 +2843,7 @@ function CourseScheduleForm({
           type="button"
           disabled={saveMutation.isPending}
           onClick={() => saveMutation.mutate()}
-          className="focus-ring rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          className={primaryBtn}
         >
           Guardar horario
         </button>
@@ -2801,6 +2880,20 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
     queryKey: ["courses"],
     queryFn: async () => (await apiClient.get("/courses")).data,
   });
+  const subjects = useQuery<Subject[]>({
+    queryKey: ["subjects"],
+    queryFn: async () => (await apiClient.get("/subjects")).data,
+  });
+  const subjectGradeLevels = useQuery<SubjectGradeLevel[]>({
+    queryKey: ["subject-grade-levels"],
+    queryFn: async () => (await apiClient.get("/subject-grade-levels")).data,
+  });
+  // Nombre legible del curso (antes se mostraba un fragmento del id).
+  const courseLabel = (course: Course) => {
+    if (course.name) return course.name;
+    const link = subjectGradeLevels.data?.find((row) => row.id === course.subject_grade_level_id);
+    return subjects.data?.find((subject) => subject.id === link?.subject_id)?.name ?? "Curso sin nombre";
+  };
 
   const {
     register,
@@ -2865,18 +2958,19 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
   const selectedStudent = students.data?.find((s) => s.id === selectedStudentId);
 
   return (
-    <Card title="Inscripciones">
+    <Card title="Inscripciones" description="Matrícula individual de un alumno en una sección y sus cursos. Para muchos alumnos usa «Matrícula masiva».">
       {!canCreate && (
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-4 rounded-lg bg-brand-50/70 px-3 py-2 text-sm text-brand-800">
           Crea al menos un alumno (en Administración &gt; Alumnos), un año académico y una sección
           antes de matricular.
         </p>
       )}
       <form
         onSubmit={handleSubmit((values) => createMutation.mutate(values))}
-        className="grid gap-3 sm:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-4"
         noValidate
       >
+        <p className="col-span-full -mb-1 text-sm font-semibold text-brand-900">Nueva inscripción</p>
         <Field label="Alumno" error={errors.student_id?.message}>
           <select className={inputClass} {...register("student_id")}>
             <option value="">Selecciona…</option>
@@ -2922,39 +3016,55 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
 
         {selectedSectionId && (
           <div className="sm:col-span-4">
-            <p className="mb-1 text-xs font-medium text-slate-600">
+            <p className="mb-2 text-sm font-semibold text-brand-900">
               Cursos de esa sección en los que también matricular (opcional)
             </p>
             {coursesInSection.length === 0 ? (
-              <p className="text-xs text-slate-500">Esa sección todavía no tiene cursos.</p>
+              <p className="text-xs text-brand-600">Esa sección todavía no tiene cursos.</p>
             ) : (
-              <div className="flex flex-wrap gap-3">
-                {coursesInSection.map((course) => {
-                  const hasTeacher = course.teacher_user_ids.length > 0;
-                  return (
-                    <label
-                      key={course.id}
-                      className={`flex items-center gap-1.5 text-xs ${
-                        hasTeacher ? "text-slate-700" : "cursor-not-allowed text-slate-400"
-                      }`}
-                      title={
-                        hasTeacher
-                          ? undefined
-                          : "Asigna un docente encargado a este curso antes de matricular alumnos."
-                      }
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={!hasTeacher}
-                        checked={selectedCourseIds.includes(course.id)}
-                        onChange={() => toggleCourse(course.id)}
-                      />
-                      Curso {course.id.slice(0, 8)}
-                      {!hasTeacher && " (sin docente)"}
-                    </label>
-                  );
-                })}
-              </div>
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {coursesInSection.map((course) => {
+                    const hasTeacher = course.teacher_user_ids.length > 0;
+                    const checked = selectedCourseIds.includes(course.id);
+                    return (
+                      <label
+                        key={course.id}
+                        className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-sm ${
+                          !hasTeacher
+                            ? "cursor-not-allowed border-dashed border-brand-200 text-brand-400"
+                            : checked
+                              ? "cursor-pointer border-brand-700 bg-brand-800 text-white"
+                              : "cursor-pointer border-brand-200 bg-white text-brand-900 hover:border-brand-300"
+                        }`}
+                        title={
+                          hasTeacher
+                            ? undefined
+                            : "Asigna un docente encargado a este curso antes de matricular alumnos."
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          className="focus-ring size-4 accent-brand-600"
+                          disabled={!hasTeacher}
+                          checked={checked}
+                          onChange={() => toggleCourse(course.id)}
+                        />
+                        {courseLabel(course)}
+                        {!hasTeacher && <span className="text-xs">(sin docente)</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+                {coursesInSection.some((course) => course.teacher_user_ids.length > 0) && (
+                  <button type="button" className="focus-ring mt-2 rounded-full px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
+                    onClick={() => setSelectedCourseIds(
+                      coursesInSection.filter((course) => course.teacher_user_ids.length > 0).map((course) => course.id),
+                    )}>
+                    Seleccionar todos los cursos con docente
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -2963,7 +3073,7 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
           <button
             type="submit"
             disabled={isSubmitting || !canCreate}
-            className="focus-ring w-full rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className={`${primaryBtn} w-full`}
           >
             Matricular
           </button>
@@ -2972,17 +3082,17 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
       {createMutation.isError && <ErrorState error={createMutation.error} />}
 
       {selectedStudentId && selectedStudent && (
-        <div className="mt-4 border-t border-brand-100 pt-3">
-          <p className="mb-1 text-xs font-medium text-brand-700">
+        <div className="mt-6 border-t border-brand-100 pt-5">
+          <p className="mb-2 text-sm font-semibold text-brand-900">
             Historial de matrículas de {studentLabel(selectedStudent)}
           </p>
           {studentEnrollments.isLoading && <LoadingState label="Cargando matrículas…" />}
           {studentEnrollments.error && <ErrorState error={studentEnrollments.error} />}
           {visibleEnrollments && visibleEnrollments.length === 0 && (
-            <p className="text-xs text-slate-500">{yearId ? "Sin matrículas en este año académico." : "Sin matrículas todavía."}</p>
+            <p className="text-xs text-brand-600">{yearId ? "Sin matrículas en este año académico." : "Sin matrículas todavía."}</p>
           )}
           {visibleEnrollments && visibleEnrollments.length > 0 && (
-            <div className="overflow-x-auto">
+            <div className={tableWrap}>
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-brand-100">
@@ -2995,7 +3105,7 @@ function EnrollmentsSection({ yearId }: { yearId: string }) {
               </thead>
               <tbody>
                 {visibleEnrollments.map((enrollment) => (
-                  <tr key={enrollment.id} className="border-b border-slate-100">
+                  <tr key={enrollment.id} className={rowClass}>
                     <td className={td}>{sectionLabel(enrollment.section_id)}</td>
                     <td className={td}>{yearLabel(enrollment.academic_year_id)}</td>
                     <td className={td}>{formatDateOnly(enrollment.starts_on)}</td>
