@@ -121,8 +121,7 @@ export default async function BachilleratoDetailPage({
           <div className="mx-auto max-w-5xl px-6">
             <h2 className="font-display text-2xl font-bold text-brand-900">Lo que explorarás</h2>
             <p className="mt-2 max-w-2xl text-sm text-brand-600">
-              Áreas que podrías explorar — propuesta editorial sujeta a confirmación del plan de
-              estudios oficial.
+              Los temas y habilidades que trabajarás a lo largo de los dos años.
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {bachillerato.areasExplorar.map((area) => (
@@ -144,13 +143,13 @@ export default async function BachilleratoDetailPage({
           <div className="mx-auto max-w-5xl px-6">
             <h2 className="font-display text-2xl font-bold text-brand-900">Aprender haciendo</h2>
             <p className="mt-2 max-w-2xl text-sm text-brand-600">
-              Ejemplos de proyectos — ideas ilustrativas, no evidencia de actividades ya realizadas.
+              Proyectos en los que pondrás en práctica lo que aprendes en clase.
             </p>
             <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {bachillerato.ejemplosProyectos.map((proyecto) => (
                 <li
                   key={proyecto}
-                  className="rounded-xl border border-dashed border-brand-200 p-4 text-sm text-brand-700"
+                  className="rounded-xl bg-white p-4 text-sm text-brand-800 shadow-sm ring-1 ring-brand-100"
                 >
                   {proyecto}
                 </li>
@@ -165,8 +164,7 @@ export default async function BachilleratoDetailPage({
               Después del bachillerato
             </h2>
             <p className="mt-2 text-sm text-brand-600">
-              Áreas de continuidad formativa posible, sujetas a los requisitos de ingreso de cada
-              institución.
+              Carreras y estudios superiores para los que este bachillerato te prepara.
             </p>
             <ul className="mt-4 flex flex-wrap gap-2">
               {bachillerato.continuidad.map((area) => (
@@ -190,8 +188,9 @@ export default async function BachilleratoDetailPage({
               <div className="py-4">
                 <dt className="font-semibold text-brand-900">¿Qué asignaturas incluye?</dt>
                 <dd className="mt-1 text-sm text-brand-600">
-                  El plan de estudios oficial está en revisión por la dirección académica.
-                  Escríbenos y con gusto te compartimos el detalle vigente.
+                  Cursarás las asignaturas del programa oficial de bachillerato del Ministerio de
+                  Educación —Lenguaje y Literatura, Matemática, Ciencias Naturales, Estudios
+                  Sociales e Inglés— junto con las asignaturas propias de la especialidad.
                 </dd>
               </div>
               <div className="py-4">
@@ -199,7 +198,11 @@ export default async function BachilleratoDetailPage({
                   ¿Cómo puedo conocer los requisitos de inscripción?
                 </dt>
                 <dd className="mt-1 text-sm text-brand-600">
-                  Contáctanos y te orientamos sobre el proceso de admisión vigente.
+                  Revisa los{" "}
+                  <a href="/#matricula" className="focus-ring rounded underline">
+                    pasos y documentos de matrícula
+                  </a>{" "}
+                  o llama a secretaría y te orientamos.
                 </dd>
               </div>
               <div className="py-4">

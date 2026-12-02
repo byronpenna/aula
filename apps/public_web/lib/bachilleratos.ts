@@ -60,7 +60,7 @@ export const BACHILLERATOS: Bachillerato[] = [
     seo: {
       title: "Hostelería y Turismo | Oferta académica | Colegio Coronel Francisco Linares",
       description:
-        "Conoce nuestra propuesta de bachillerato en Hostelería y Turismo. Explora áreas de interés, proyectos ilustrativos y cómo solicitar información.",
+        "Conoce nuestra propuesta de bachillerato en Hostelería y Turismo. Conoce lo que aprenderás, los proyectos que harás y cómo inscribirte.",
     },
   },
   {
@@ -89,7 +89,7 @@ export const BACHILLERATOS: Bachillerato[] = [
     seo: {
       title: "Idiomas | Oferta académica | Colegio Coronel Francisco Linares",
       description:
-        "Conoce nuestra propuesta de bachillerato en Idiomas. Explora áreas de interés, proyectos ilustrativos y cómo solicitar información.",
+        "Conoce nuestra propuesta de bachillerato en Idiomas. Conoce lo que aprenderás, los proyectos que harás y cómo inscribirte.",
     },
   },
   {
@@ -118,7 +118,7 @@ export const BACHILLERATOS: Bachillerato[] = [
     seo: {
       title: "Diseño Gráfico | Oferta académica | Colegio Coronel Francisco Linares",
       description:
-        "Conoce nuestra propuesta de bachillerato en Diseño Gráfico. Explora áreas de interés, proyectos ilustrativos y cómo solicitar información.",
+        "Conoce nuestra propuesta de bachillerato en Diseño Gráfico. Conoce lo que aprenderás, los proyectos que harás y cómo inscribirte.",
     },
   },
   {
@@ -147,7 +147,7 @@ export const BACHILLERATOS: Bachillerato[] = [
     seo: {
       title: "Comunicaciones | Oferta académica | Colegio Coronel Francisco Linares",
       description:
-        "Conoce nuestra propuesta de bachillerato en Comunicaciones. Explora áreas de interés, proyectos ilustrativos y cómo solicitar información.",
+        "Conoce nuestra propuesta de bachillerato en Comunicaciones. Conoce lo que aprenderás, los proyectos que harás y cómo inscribirte.",
     },
   },
   {
@@ -176,7 +176,7 @@ export const BACHILLERATOS: Bachillerato[] = [
     seo: {
       title: "General | Oferta académica | Colegio Coronel Francisco Linares",
       description:
-        "Conoce nuestra propuesta de bachillerato General. Explora áreas de interés, proyectos ilustrativos y cómo solicitar información.",
+        "Conoce nuestra propuesta de bachillerato General. Conoce lo que aprenderás, los proyectos que harás y cómo inscribirte.",
     },
   },
 ];

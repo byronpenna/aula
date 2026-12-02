@@ -34,8 +34,7 @@ export function BachilleratoVisual({
   const Icon = AREA_ICON[area];
   return (
     <div
-      role="img"
-      aria-label="Gráfico ilustrativo del programa (imagen provisional, pendiente de fotografía institucional)"
+      aria-hidden="true"
       className={`relative flex items-center justify-center overflow-hidden bg-gradient-to-br ${AREA_GRADIENT[area]} ${
         variant === "hero" ? "aspect-[16/10] rounded-3xl" : "aspect-[4/3] rounded-2xl"
       } ${className}`}

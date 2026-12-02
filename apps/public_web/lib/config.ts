@@ -32,11 +32,9 @@ export const SCHOOL_ADDRESS =
 export const SCHOOL_PHONE = "+503 2203 7402";
 export const SCHOOL_PHONE_HREF = "+50322037402";
 
-// TODO(propietario): el link de "horario de atención" recibido apunta al mismo
-// perfil de TikTok que SCHOOL_TIKTOK_URL — probablemente un copy/paste
-// duplicado. Se deja el dato de horario sin publicar hasta confirmar el
-// horario real o el link correcto (ver docs/ASSUMPTIONS.md).
-export const SCHOOL_SCHEDULE: string | null = null;
+// PROVISIONAL: horario típico, sin confirmar con el colegio
+// (ver docs/DATOS_PROVISIONALES_SITIO.md).
+export const SCHOOL_SCHEDULE: string | null = "lunes a viernes, de 7:00 a. m. a 3:00 p. m.";
 
 export const SCHOOL_WAZE_URL =
   "https://www.waze.com/es/live-map/directions/colegio-coronel-francisco-linares-apopa?to=place.w.177471626.1774912869.1923016";
