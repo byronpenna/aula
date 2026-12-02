@@ -1,0 +1,6 @@
+﻿matricula,nombres,apellidos,fecha_nacimiento,tutor_nombre,tutor_parentesco,tutor_telefono,tutor_correo,tutor_dui
+2027-0101,Ana Sofía,López Martínez,14/03/2015,María Martínez de López,madre,7012-3456,maria.martinez@example.com,01234567-8
+2027-0102,José Daniel,López Martínez,02/09/2017,María Martínez de López,madre,7012-3456,maria.martinez@example.com,01234567-8
+2027-0103,Carlos Eduardo,Ramírez Flores,25/11/2015,Jorge Ramírez Castillo,padre,7765-4321,jorge.ramirez@example.com,04567890-1
+2027-0104,Valeria Alejandra,Hernández Portillo,08/06/2016,Rosa Portillo,abuela,2222-1100,,
+2027-0105,Diego Andrés,Mejía Rivas,30/01/2015,Lucía Rivas,madre,7890-1234,lucia.rivas@example.com,
