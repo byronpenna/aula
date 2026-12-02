@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "oversized-h1",
+        "value": "*",
+        "files": [
+          "docs/REPORTE_DIRECCION.html"
+        ],
+        "createdAt": "2026-12-01T22:43:57.814Z",
+        "reason": "Triage: print-only A4 report title at 19pt, already reduced from 22pt, fits on one line in the PDF render; no viewport fold applies"
+      }
+    ]
+  }
+}

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe a Dirección · Aula Virtual</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm; }
+  :root {
+    --ink: #1c2430;
+    --muted: #5b6573;
+    --line: #dfe3e8;
+    --soft: #f5f7f9;
+    --brand: #1f3a68;
+    --ok: #1d7a46;    --ok-bg: #e5f4ec;
+    --wip: #9a6200;   --wip-bg: #fdf1dc;
+    --plan: #3d5a8a;  --plan-bg: #e8eef8;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    margin: 0 auto; max-width: 800px; padding: 24px 16px;
+    background: #fff; color: var(--ink);
+    font: 11pt/1.55 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  header { border-bottom: 3px solid var(--brand); padding-bottom: 12px; margin-bottom: 20px; }
+  .eyebrow { color: var(--brand); font-weight: 600; font-size: 9pt; letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+  h1 { font-size: 19pt; margin: 4px 0 4px; color: var(--brand); line-height: 1.2; }
+  .meta { color: var(--muted); font-size: 9.5pt; margin: 0; }
+  h2 { font-size: 13.5pt; color: var(--brand); margin: 24px 0 8px; break-after: avoid; page-break-after: avoid; }
+  p { margin: 0 0 10px; }
+
+  .callout {
+    border: 1px solid #b9dcc7; background: var(--ok-bg);
+    border-radius: 8px; padding: 14px 18px; margin: 4px 0 8px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .callout b.big { display: block; font-size: 13.5pt; color: var(--ok); margin-bottom: 4px; }
+  .callout p:last-child { margin: 0; }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+  .steps li {
+    counter-increment: s; position: relative; padding: 8px 0 8px 40px;
+    border-bottom: 1px solid var(--line); break-inside: avoid; page-break-inside: avoid;
+  }
+  .steps li::before {
+    content: counter(s); position: absolute; left: 0; top: 8px;
+    width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff;
+    font-weight: 700; font-size: 10pt; display: flex; align-items: center; justify-content: center;
+  }
+  .steps b { display: block; }
+  .steps span { color: var(--muted); font-size: 10pt; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+  thead { display: table-header-group; }
+  th { text-align: left; background: var(--soft); color: var(--muted); font-weight: 600; font-size: 8.5pt;
+       text-transform: uppercase; letter-spacing: .04em; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  td:first-child { font-weight: 600; width: 28%; }
+  td:last-child { width: 17%; white-space: nowrap; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 8.5pt; font-weight: 600; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.wip { background: var(--wip-bg); color: var(--wip); }
+  .pill.plan { background: var(--plan-bg); color: var(--plan); }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; break-inside: avoid; page-break-inside: avoid; }
+  .box h3 { margin: 0 0 6px; font-size: 11pt; color: var(--brand); }
+  .box ul { margin: 0; padding-left: 18px; }
+  .box li { margin-bottom: 4px; }
+
+  footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8.5pt; }
+
+  @media (max-width: 600px) {
+    td:first-child, td:last-child { width: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <p class="eyebrow">Colegio Coronel Francisco Linares · Aula Virtual</p>
+  <h1>Informe para la Dirección</h1>
+  <p class="meta">Avance de la plataforma y preparación del proceso de matrícula · 1 de diciembre de 2026</p>
+</header>
+
+<div class="callout">
+  <b class="big">La matrícula de la próxima semana está cubierta por el sistema.</b>
+  <p>Todo lo que necesita el proceso de matrícula ya está construido y probado: registrar alumnos uno por uno o en grupo, asignarlos a su grado y sección, inscribirlos en sus materias y vincular a cada familia. La gestión de cursos y recursos de aprendizaje también está lista para iniciar el año. Esta semana haremos un ensayo completo con el personal que atenderá la matrícula para llegar al día con todo verificado.</p>
+</div>
+
+<h2>Qué podrá hacer el colegio durante la matrícula</h2>
+<table>
+  <thead><tr><th>Tarea</th><th>Cómo lo resuelve el Aula Virtual</th><th>Estado</th></tr></thead>
+  <tbody>
+    <tr><td>Inscribir alumnos nuevos y de reingreso</td><td>Se registra cada alumno con sus datos y su fotografía, y se le asigna grado y sección para el nuevo año.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Cargar muchos alumnos a la vez</td><td>Se sube un listado en Excel (CSV) con una plantilla ya preparada. El sistema muestra una vista previa y señala cualquier error antes de guardar.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Asignar las materias</td><td>Con una sola acción se inscribe a todo un grupo de alumnos en sus cursos.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Cambios de sección</td><td>Los traslados quedan registrados en el historial del alumno.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Vincular padres y encargados</td><td>Cada familia queda ligada a sus hijos y solo puede ver la información de ellos.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Colegiatura y pagos</td><td>Se define el plan de cuotas del año y las familias pueden consultar sus saldos y comprobantes.</td><td><span class="pill ok">Listo</span></td></tr>
+  </tbody>
+</table>
+
+<h2>Preparativos de esta semana</h2>
+<p>Para que el día de la matrícula no haya sorpresas, completaremos estos pasos antes de la fecha:</p>
+<ol class="steps">
+  <li><b>Activar las cuentas del personal de matrícula</b><span>Cada persona que atienda la matrícula ingresará con su propio usuario y confirmará que tiene los permisos correctos.</span></li>
+  <li><b>Dejar listo el año lectivo 2027</b><span>Registraremos los grados, las secciones, las materias y el plan de colegiatura del nuevo año.</span></li>
+  <li><b>Capacitación breve</b><span>Una sesión con el personal para recorrer juntos el proceso y resolver dudas.</span></li>
+  <li><b>Acompañamiento durante la matrícula</b><span>El equipo técnico estará disponible durante los días de matrícula para atender cualquier consulta en el momento.</span></li>
+</ol>
+
+<h2>Gestión de cursos y recursos de aprendizaje</h2>
+<p>La gestión completa de los cursos está terminada. Funciona al estilo de plataformas educativas como Moodle, pero hecha a la medida del colegio. Cada materia tiene su propio espacio en línea, donde el docente organiza el curso y los alumnos encuentran todo lo que necesitan:</p>
+<table>
+  <thead><tr><th>Función</th><th>Qué permite</th><th>Estado</th></tr></thead>
+  <tbody>
+    <tr><td>Espacio de cada curso</td><td>Una página por materia con su docente, sus alumnos y su horario. El docente la configura a su gusto.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Recursos organizados</td><td>Materiales ordenados por secciones o unidades, como documentos, presentaciones y enlaces. Los alumnos pueden comentarlos y tomar notas sobre ellos.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Avisos y participación</td><td>Publicaciones con imágenes, comentarios y encuestas para comunicarse con todo el grupo.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Tareas en línea</td><td>El docente publica tareas con archivos adjuntos y el alumno entrega en línea. Su avance se guarda solo y el sistema registra si entregó a tiempo.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Exámenes en línea</td><td>Preguntas de opción múltiple, verdadero o falso y respuesta abierta, con calificación automática.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Notas y asistencia</td><td>Registro de notas por período según los criterios de cada materia, y asistencia diaria por clase.</td><td><span class="pill ok">Listo</span></td></tr>
+    <tr><td>Calendario del curso</td><td>Fechas de entrega, actividades y horarios, que pueden sincronizarse con Google Calendar.</td><td><span class="pill ok">Listo</span></td></tr>
+  </tbody>
+</table>
+
+<h2>Además, el Aula Virtual incluye</h2>
+<div class="cols">
+  <div class="box">
+    <h3>Para alumnos y docentes</h3>
+    <ul>
+      <li>Biblioteca de libros digitales con lector integrado.</li>
+      <li>Mensajería privada.</li>
+      <li>Avisos dentro de la plataforma sobre tareas, notas y mensajes nuevos.</li>
+      <li>Registro de conducta, con faltas y medidas.</li>
+    </ul>
+  </div>
+  <div class="box">
+    <h3>Para la Dirección y las familias</h3>
+    <ul>
+      <li>Portal de padres con tareas, notas y pagos de sus hijos.</li>
+      <li>Mensajería entre el colegio y las familias.</li>
+      <li>Reportes por grado y sección, con alertas de alumnos que necesitan apoyo.</li>
+      <li>Control de cuotas y pagos en línea.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Próximas mejoras, después de la matrícula</h2>
+<p>Estas mejoras no afectan la matrícula y se entregarán durante el inicio del año lectivo:</p>
+<table>
+  <thead><tr><th>Mejora</th><th>Beneficio</th><th>Estado</th></tr></thead>
+  <tbody>
+    <tr><td>Boleta de calificaciones</td><td>Boleta por período, lista para imprimir o enviar a las familias.</td><td><span class="pill plan">Planificado</span></td></tr>
+    <tr><td>Avisos por correo</td><td>Las familias recibirán por correo los avisos que hoy ven dentro de la plataforma.</td><td><span class="pill plan">Planificado</span></td></tr>
+    <tr><td>Asistencia en el portal de padres</td><td>Los padres podrán consultar la asistencia de sus hijos.</td><td><span class="pill wip">En desarrollo</span></td></tr>
+    <tr><td>Reportes descargables y gráficos</td><td>Reportes en Excel y gráficos para la Dirección.</td><td><span class="pill wip">En desarrollo</span></td></tr>
+  </tbody>
+</table>
+
+<h2>Decisiones que pedimos a la Dirección</h2>
+<p>Para las próximas etapas necesitamos que el colegio defina:</p>
+<ul>
+  <li>La escala de calificaciones y el peso de cada actividad en la nota final.</li>
+  <li>Planificacion completa de materias por grado y curricula escolar</li>
+  
+</ul>
+
+<footer>Información del colegio protegida: cada usuario ve únicamente lo que le corresponde según su función, y los datos se alojan en servidores seguros administrados por el colegio.</footer>
+</body>
+</html>
