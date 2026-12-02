@@ -152,6 +152,41 @@
       "Resource": [
         "arn:aws:amplify:*:861418247819:apps/*"
       ]
+    },
+    {
+      "Sid": "ManageAulaAmplifyDomains",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:CreateDomainAssociation",
+        "amplify:GetDomainAssociation",
+        "amplify:UpdateDomainAssociation",
+        "amplify:ListDomainAssociations",
+        "amplify:DeleteDomainAssociation"
+      ],
+      "Resource": [
+        "arn:aws:amplify:*:861418247819:apps/*",
+        "arn:aws:amplify:*:861418247819:apps/*/domains/*"
+      ]
+    },
+    {
+      "Sid": "AmplifyDomainRecordsInColegioZone",
+      "Effect": "Allow",
+      "Action": [
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/Z0888957ZKTZA4GLIH3Z"
+    },
+    {
+      "Sid": "Route53ReadForAmplifyDomains",
+      "Effect": "Allow",
+      "Action": [
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "route53:GetChange"
+      ],
+      "Resource": "*"
     }
   ]
 }

@@ -51,8 +51,14 @@ const identity = new IdentityStack(app, `${prefix}-Identity`, {
   // mismo valor que allowedOrigins en ApiStack más abajo. Actualizar aquí y
   // redeployar si se agrega un dominio propio o el frontend define otra ruta
   // de callback distinta a /callback.
-  callbackUrls: ["https://main.dy880wnmeoiy1.amplifyapp.com/callback"],
-  logoutUrls: ["https://main.dy880wnmeoiy1.amplifyapp.com/"],
+  callbackUrls: [
+    "https://admin.colegiocoronelfranciscolinares.com/callback",
+    "https://main.dy880wnmeoiy1.amplifyapp.com/callback",
+  ],
+  logoutUrls: [
+    "https://admin.colegiocoronelfranciscolinares.com/",
+    "https://main.dy880wnmeoiy1.amplifyapp.com/",
+  ],
 });
 
 const asyncStack = new AsyncStack(app, `${prefix}-Async`, {
@@ -75,12 +81,17 @@ const api = new ApiStack(app, `${prefix}-Api`, {
   environmentName,
   // Dominio real del frontend en Amplify Hosting (docs/adr/0002-frontend-amplify.md).
   // Actualizar aquí y redeployar si se agrega un dominio propio más adelante.
-  allowedOrigins: ["https://main.dy880wnmeoiy1.amplifyapp.com"],
-  // sesFromEmail: sin definir a propósito — todavía no hay ninguna identidad
-  // (dominio o correo) verificada en SES en esta cuenta. Definir aquí (p. ej.
-  // "no-reply@tudominio.com") y verificarla en SES antes de desplegar; hasta
-  // entonces, identity/mailer.py queda inactivo y create_user sigue mostrando
-  // la contraseña en el formulario (ver docs/STATUS_FASE3.md).
+  allowedOrigins: [
+    "https://admin.colegiocoronelfranciscolinares.com",
+    "https://main.dy880wnmeoiy1.amplifyapp.com",
+  ],
+  // Remitente de invitaciones (identity/mailer.py). El dominio está verificado
+  // en SES (us-east-1) con Easy DKIM; los CNAME de DKIM y el TXT de DMARC viven
+  // en la zona de Route53 del dominio, fuera de CDK (igual que los registros de
+  // Amplify). Mientras la cuenta siga en el sandbox de SES solo se puede enviar
+  // a direcciones verificadas — pedir acceso de producción para invitar a
+  // cualquier usuario.
+  sesFromEmail: "no-reply@colegiocoronelfranciscolinares.com",
   // OAuth client de Google Calendar, proyecto GCP "colegio-francisco-linares"
   // (no es secreto, viaja igual en la URL de autorización que arma el backend).
   // El Client Secret correspondiente se carga aparte en Secrets Manager con
