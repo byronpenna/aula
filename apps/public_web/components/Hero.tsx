@@ -20,8 +20,8 @@ export function Hero() {
 
       <div className="relative mx-auto grid max-w-6xl gap-12 px-6 py-20 md:grid-cols-2 md:items-center md:py-28">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-accent-300 ring-1 ring-inset ring-white/20">
-            <SparkIcon className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-white ring-1 ring-inset ring-white/20">
+            <SparkIcon className="h-3.5 w-3.5 text-accent-300" />
             Admisiones 2027 abiertas
           </span>
 
@@ -35,19 +35,19 @@ export function Hero() {
             comunidad cercana y docentes comprometidos.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-4">
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
             <a
-              href={AULA_VIRTUAL_URL}
-              className="focus-ring group inline-flex items-center gap-2 rounded-full bg-accent-400 px-6 py-3.5 text-sm font-bold text-brand-900 shadow-lg shadow-accent-500/20 transition-transform hover:-translate-y-0.5 hover:bg-accent-300"
+              href="#contacto"
+              className="focus-ring group inline-flex items-center justify-center gap-2 rounded-full bg-accent-400 px-6 py-3.5 text-sm font-bold text-brand-900 shadow-md transition-transform hover:-translate-y-0.5 hover:bg-accent-300"
             >
-              Aula Virtual
+              Matrícula 2027
               <ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </a>
             <a
-              href="#programas"
-              className="focus-ring rounded-full px-6 py-3.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/30 transition-colors hover:bg-white/10"
+              href={AULA_VIRTUAL_URL}
+              className="focus-ring inline-flex items-center justify-center rounded-full px-6 py-3.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/40 transition-colors hover:bg-white/10"
             >
-              Conoce el colegio
+              Ya soy familia: Aula Virtual
             </a>
           </div>
         </div>

@@ -12,7 +12,7 @@ import { FacebookIcon, TikTokIcon } from "./icons";
 
 export function Footer() {
   return (
-    <footer id="contacto" className="bg-brand-900 py-14 text-brand-200">
+    <footer className="bg-brand-900 py-14 text-brand-200">
       <div className="mx-auto grid max-w-6xl gap-10 px-6 sm:grid-cols-3">
         <div>
           <div className="flex items-center gap-2.5">

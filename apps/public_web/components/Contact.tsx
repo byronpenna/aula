@@ -19,7 +19,7 @@ import {
 
 export function Contact() {
   return (
-    <section className="bg-brand-50 py-20">
+    <section id="contacto" className="scroll-mt-20 bg-brand-50 py-20">
       <div className="mx-auto max-w-6xl px-6">
         <div className="max-w-2xl">
           <span className="text-sm font-bold uppercase tracking-wide text-accent-500">

@@ -33,6 +33,16 @@ body {
   font-family: var(--font-display);
 }
 
+/* Solo se ve al navegar con teclado: con el mouse o el dedo no queda un
+   contorno permanente alrededor de cada enlace. */
 .focus-ring {
-  @apply outline-none ring-2 ring-offset-2 ring-brand-600;
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-600;
+}
+
+/* Menú del celular hecho con <details>: sin el triángulo del navegador. */
+.mobile-menu > summary {
+  list-style: none;
+}
+.mobile-menu > summary::-webkit-details-marker {
+  display: none;
 }
