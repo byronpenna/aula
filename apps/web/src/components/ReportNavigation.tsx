@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 
 const TABS = [
   { to: "/reporteria", label: "Consolidado", hint: "Actividad, notas, entregas, asistencia y pagos" },
+  { to: "/reporteria/graficas", label: "Gráficas", hint: "Tendencias y comparación por grupo" },
   { to: "/reporteria/seguimiento", label: "Seguimiento temprano", hint: "Alumnos con señales de alerta" },
 ];
 

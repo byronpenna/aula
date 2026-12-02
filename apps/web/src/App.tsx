@@ -32,6 +32,7 @@ import { AdminUsersPage } from "./routes/AdminUsersPage";
 import { AdminRolesPage } from "./routes/AdminRolesPage";
 import { BillingAdminPage } from "./routes/BillingAdminPage";
 import { EarlyFollowupPage } from "./routes/EarlyFollowupPage";
+import { ReportChartsPage } from "./routes/ReportChartsPage";
 import { ConsolidatedReportsPage } from "./routes/ConsolidatedReportsPage";
 import { AccountingPage } from "./routes/AccountingPage";
 
@@ -76,6 +77,7 @@ function App() {
               <Route path="/conducta" element={<MyConductPage />} />
               <Route path="/reporteria" element={<ConsolidatedReportsPage />} />
               <Route path="/reporteria/seguimiento" element={<EarlyFollowupPage />} />
+              <Route path="/reporteria/graficas" element={<ReportChartsPage />} />
               <Route path="/mensajes" element={<MessagesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/assignments/:assignmentId" element={<AssignmentDetailPage />} />
