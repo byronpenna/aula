@@ -11,7 +11,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,12 +22,25 @@ from app.db.session import get_db
 from app.modules.academics import repository as academics_repo
 from app.modules.academics.models import Course, CourseEnrollment, CourseTeacher, Enrollment
 from app.modules.academics.service import require_open_enrollment_year, set_academic_year_status
-from app.modules.identity.models import StudentProfile
+from app.modules.identity.models import GuardianProfile, GuardianStudentLink, StudentProfile
 from app.modules.identity.service import record_audit_event
 
 router = APIRouter(tags=["academics"])
 MAX_ROWS = 300
 Action = Literal["create", "enroll", "transfer", "existing", "error"]
+
+
+CSV_COLUMNS = (
+    "matricula",
+    "nombres",
+    "apellidos",
+    "fecha_nacimiento",
+    "tutor_nombre",
+    "tutor_parentesco",
+    "tutor_telefono",
+    "tutor_correo",
+    "tutor_dui",
+)
 
 
 class BatchEnrollment(BaseModel):
@@ -36,10 +49,21 @@ class BatchEnrollment(BaseModel):
     starts_on: date
     include_courses: bool = True
     csv_text: str | None = Field(default=None, max_length=120000)
+    # Matrículas de alumnos ya registrados cuyos datos distintos (`conflicts` de la
+    # vista previa) se deben reemplazar con los del CSV. Es una decisión de quien
+    # importa, no parte del plan: no entra en el preview_token.
+    overwrite_student_numbers: list[str] = Field(default_factory=list, max_length=MAX_ROWS)
 
 
 class ApplyEnrollment(BatchEnrollment):
     preview_token: str = Field(min_length=64, max_length=64)
+
+
+class FieldChange(BaseModel):
+    field: str
+    label: str
+    current: str | None = None
+    incoming: str
 
 
 class PreviewRow(BaseModel):
@@ -48,6 +72,11 @@ class PreviewRow(BaseModel):
     name: str
     action: Action
     message: str | None = None
+    # Datos que se completan solos porque el registro actual está vacío (o el
+    # tutor se crea/vincula), y datos distintos a los registrados que solo se
+    # aplican si la matrícula va en `overwrite_student_numbers`.
+    updates: list[FieldChange] = Field(default_factory=list)
+    conflicts: list[FieldChange] = Field(default_factory=list)
 
 
 class BatchPreview(BaseModel):
@@ -55,6 +84,7 @@ class BatchPreview(BaseModel):
     course_count: int
     preview_token: str
     applied: int = 0
+    updated: int = 0
 
 
 class ClosurePreview(BaseModel):
@@ -70,6 +100,31 @@ class CsvStudent:
     number: str
     first_name: str = ""
     last_name: str = ""
+    birth_date: str = ""
+    guardian_name: str = ""
+    guardian_relationship: str = ""
+    guardian_phone: str = ""
+    guardian_email: str = ""
+    guardian_dui: str = ""
+
+    def has_guardian(self) -> bool:
+        return any(
+            (
+                self.guardian_name,
+                self.guardian_relationship,
+                self.guardian_phone,
+                self.guardian_email,
+                self.guardian_dui,
+            )
+        )
+
+    def guardian_key(self) -> str:
+        # Hermanos con el mismo tutor en un lote deben compartir una sola ficha.
+        if self.guardian_dui:
+            return f"dui:{self.guardian_dui}"
+        if self.guardian_email:
+            return f"email:{self.guardian_email.lower()}"
+        return f"name:{self.guardian_name.lower()}|{self.guardian_phone}"
 
 
 @dataclass
@@ -78,6 +133,32 @@ class PlannedStudent:
     data: CsvStudent
     profile: StudentProfile | None = None
     previous: Enrollment | None = None
+    birth_date: date | None = None
+    guardian: GuardianProfile | None = None
+    link: GuardianStudentLink | None = None
+
+
+def _parse_date(value: str) -> date | None:
+    """Acepta AAAA-MM-DD y DD/MM/AAAA (o DD-MM-AAAA), el formato habitual de Excel en
+    español. Devuelve None si el texto no es una fecha válida."""
+    value = value.strip()
+    try:
+        if len(value) == 10 and value[4] == "-":
+            return date.fromisoformat(value)
+        parts = value.replace("-", "/").split("/")
+        if len(parts) == 3 and len(parts[2]) == 4:
+            return date(int(parts[2]), int(parts[1]), int(parts[0]))
+    except ValueError:
+        return None
+    return None
+
+
+def _text(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
 
 
 def _read_csv(text: str) -> list[CsvStudent]:
@@ -93,15 +174,10 @@ def _read_csv(text: str) -> list[CsvStudent]:
         if (
             "matricula" not in columns
             or len(columns) != len(set(columns))
-            or set(columns)
-            - {
-                "matricula",
-                "nombres",
-                "apellidos",
-            }
+            or set(columns) - set(CSV_COLUMNS)
         ):
             raise UnprocessableError(
-                "Usa las columnas matricula, nombres y apellidos de la plantilla."
+                "Usa las columnas de la plantilla: " + ", ".join(CSV_COLUMNS) + "."
             )
         reader.fieldnames = columns
         for row in reader:
@@ -118,6 +194,12 @@ def _read_csv(text: str) -> list[CsvStudent]:
                     values["matricula"],
                     values.get("nombres", ""),
                     values.get("apellidos", ""),
+                    values.get("fecha_nacimiento", ""),
+                    values.get("tutor_nombre", ""),
+                    values.get("tutor_parentesco", ""),
+                    values.get("tutor_telefono", ""),
+                    values.get("tutor_correo", ""),
+                    values.get("tutor_dui", ""),
                 )
             )
             if len(students) > MAX_ROWS:
@@ -129,6 +211,162 @@ def _read_csv(text: str) -> list[CsvStudent]:
     if not students:
         raise UnprocessableError("El archivo CSV no contiene alumnos.")
     return students
+
+
+def _compare(row: PreviewRow, field: str, label: str, current: object, incoming: object) -> None:
+    """Clasifica un dato del CSV frente al registrado: vacío en el sistema se
+    completa (`updates`); distinto queda a decisión de quien importa (`conflicts`)."""
+    incoming_text = _text(incoming)
+    if incoming_text is None:
+        return
+    current_text = _text(current)
+    if current_text is None:
+        row.updates.append(FieldChange(field=field, label=label, incoming=incoming_text))
+    elif current_text.strip().casefold() != incoming_text.strip().casefold():
+        row.conflicts.append(
+            FieldChange(field=field, label=label, current=current_text, incoming=incoming_text)
+        )
+
+
+def _plan_data(
+    entry: PlannedStudent,
+    by_dui: dict[str, GuardianProfile],
+    by_email: dict[str, GuardianProfile],
+    links: dict[tuple[uuid.UUID, uuid.UUID], GuardianStudentLink],
+) -> None:
+    item, row, profile = entry.data, entry.row, entry.profile
+    problems = []
+    if item.birth_date:
+        entry.birth_date = _parse_date(item.birth_date)
+        if entry.birth_date is None or entry.birth_date > date.today():
+            problems.append("La fecha de nacimiento no es válida (usa DD/MM/AAAA).")
+    if item.guardian_email and "@" not in item.guardian_email:
+        problems.append("El correo del tutor no es válido.")
+    if item.has_guardian():
+        guardian = by_dui.get(item.guardian_dui) if item.guardian_dui else None
+        if guardian is None and item.guardian_email:
+            guardian = by_email.get(item.guardian_email.lower())
+        entry.guardian = guardian
+        if guardian is None and not item.guardian_name:
+            problems.append("Falta tutor_nombre para registrar al tutor nuevo.")
+    if problems:
+        previous_message = row.message if row.action == "error" else None
+        row.message = " ".join(filter(None, (previous_message, *problems)))
+        row.action = "error"
+        return
+    if row.action == "error":
+        return
+
+    if profile is not None:
+        _compare(row, "nombres", "Nombres", profile.first_name, item.first_name)
+        _compare(row, "apellidos", "Apellidos", profile.last_name, item.last_name)
+        _compare(
+            row, "fecha_nacimiento", "Fecha de nacimiento", profile.birth_date, entry.birth_date
+        )
+    if not item.has_guardian():
+        return
+    guardian = entry.guardian
+    relationship = item.guardian_relationship or "tutor"
+    guardian_name = guardian.full_name if guardian else item.guardian_name
+    if guardian is None:
+        row.updates.append(
+            FieldChange(field="tutor", label="Registrar tutor", incoming=item.guardian_name)
+        )
+    else:
+        _compare(row, "tutor_nombre", "Nombre del tutor", guardian.full_name, item.guardian_name)
+        _compare(row, "tutor_telefono", "Teléfono del tutor", guardian.phone, item.guardian_phone)
+        _compare(row, "tutor_correo", "Correo del tutor", guardian.email, item.guardian_email)
+        _compare(row, "tutor_dui", "DUI del tutor", guardian.national_id, item.guardian_dui)
+        if profile is not None:
+            entry.link = links.get((guardian.id, profile.id))
+    if entry.link is None:
+        row.updates.append(
+            FieldChange(
+                field="tutor_vinculo",
+                label="Vincular tutor",
+                incoming=f"{guardian_name} ({relationship})",
+            )
+        )
+    else:
+        _compare(
+            row,
+            "tutor_parentesco",
+            "Parentesco",
+            entry.link.relationship_label,
+            item.guardian_relationship,
+        )
+
+
+def _apply_data(
+    db: Session,
+    school_id: uuid.UUID,
+    entry: PlannedStudent,
+    overwrite: set[str],
+    created_guardians: dict[str, GuardianProfile],
+    starts_on: date,
+) -> list[str]:
+    """Aplica los datos de la fila al alumno ya persistido y devuelve los campos
+    cambiados. Los `conflicts` solo se aplican si la matrícula va en `overwrite`."""
+    item, row, profile = entry.data, entry.row, entry.profile
+    assert profile is not None
+    allowed = {change.field for change in row.updates}
+    if row.student_number in overwrite:
+        allowed |= {change.field for change in row.conflicts}
+    changed = [field for field in ("nombres", "apellidos", "fecha_nacimiento") if field in allowed]
+    if "nombres" in allowed:
+        profile.first_name = item.first_name
+    if "apellidos" in allowed:
+        profile.last_name = item.last_name
+    if "fecha_nacimiento" in allowed:
+        profile.birth_date = entry.birth_date
+    if not item.has_guardian():
+        return changed
+
+    guardian = entry.guardian
+    if guardian is None:
+        keys = [item.guardian_key()]
+        if item.guardian_email:
+            keys.append(f"email:{item.guardian_email.lower()}")
+        guardian = next((created_guardians[k] for k in keys if k in created_guardians), None)
+        if guardian is None:
+            guardian = GuardianProfile(
+                school_id=school_id,
+                full_name=item.guardian_name,
+                phone=item.guardian_phone or None,
+                email=item.guardian_email or None,
+                national_id=item.guardian_dui or None,
+            )
+            db.add(guardian)
+            db.flush()
+            changed.append("tutor")
+        for key in keys:
+            created_guardians[key] = guardian
+    else:
+        for field, attribute, value in (
+            ("tutor_nombre", "full_name", item.guardian_name),
+            ("tutor_telefono", "phone", item.guardian_phone),
+            ("tutor_correo", "email", item.guardian_email),
+            ("tutor_dui", "national_id", item.guardian_dui),
+        ):
+            if field in allowed:
+                setattr(guardian, attribute, value)
+                changed.append(field)
+    if entry.link is None:
+        db.add(
+            GuardianStudentLink(
+                school_id=school_id,
+                guardian_id=guardian.id,
+                student_id=profile.id,
+                relationship_label=item.guardian_relationship or "tutor",
+                status="active",
+                valid_from=starts_on,
+            )
+        )
+        changed.append("tutor_vinculo")
+    elif "tutor_parentesco" in allowed:
+        entry.link.relationship_label = item.guardian_relationship
+        changed.append("tutor_parentesco")
+    return changed
 
 
 def _plan(db: Session, current: CurrentMembership, payload: BatchEnrollment, *, lock: bool = False):
@@ -203,6 +441,34 @@ def _plan(db: Session, current: CurrentMembership, payload: BatchEnrollment, *, 
     ):
         active[enrollment.student_id, enrollment.academic_year_id].append(enrollment)
 
+    guardian_duis = {item.guardian_dui for item in items if item.guardian_dui}
+    guardian_emails = {item.guardian_email.lower() for item in items if item.guardian_email}
+    guardians = (
+        db.scalars(
+            select(GuardianProfile).where(
+                GuardianProfile.school_id == school_id,
+                or_(
+                    GuardianProfile.national_id.in_(guardian_duis),
+                    func.lower(GuardianProfile.email).in_(guardian_emails),
+                ),
+            )
+        ).all()
+        if guardian_duis or guardian_emails
+        else []
+    )
+    by_dui = {g.national_id: g for g in guardians if g.national_id}
+    by_email = {g.email.lower(): g for g in guardians if g.email}
+    links = {
+        (link.guardian_id, link.student_id): link
+        for link in db.scalars(
+            select(GuardianStudentLink).where(
+                GuardianStudentLink.school_id == school_id,
+                GuardianStudentLink.status == "active",
+                GuardianStudentLink.student_id.in_([p.id for p in profiles.values()]),
+            )
+        )
+    }
+
     course_ids = []
     if payload.include_courses:
         courses = db.scalars(
@@ -248,7 +514,17 @@ def _plan(db: Session, current: CurrentMembership, payload: BatchEnrollment, *, 
         previous = None
         if (
             not item.number
-            or max(len(item.number), len(item.first_name), len(item.last_name)) > 150
+            or max(
+                len(item.number),
+                len(item.first_name),
+                len(item.last_name),
+                len(item.guardian_name),
+                len(item.guardian_relationship),
+                len(item.guardian_phone),
+                len(item.guardian_email),
+                len(item.guardian_dui),
+            )
+            > 150
         ):
             row.message = "La matrícula es obligatoria. Cada campo admite hasta 150 caracteres."
         elif item.number in seen:
@@ -294,15 +570,21 @@ def _plan(db: Session, current: CurrentMembership, payload: BatchEnrollment, *, 
                 row.action = "enroll"
 
         seen.add(item.number)
-        planned.append(PlannedStudent(row, item, profile, previous))
+        entry = PlannedStudent(row, item, profile, previous)
+        _plan_data(entry, by_dui, by_email, links)
+        planned.append(entry)
 
     fingerprint = hashlib.sha256()
-    fingerprint.update(payload.model_dump_json(exclude={"preview_token"}).encode())
+    fingerprint.update(
+        payload.model_dump_json(exclude={"preview_token", "overwrite_student_numbers"}).encode()
+    )
     fingerprint.update(str(course_ids).encode())
     for entry in planned:
         fingerprint.update(entry.row.model_dump_json().encode())
         fingerprint.update(str(entry.profile.id if entry.profile else None).encode())
         fingerprint.update(str(entry.previous.id if entry.previous else None).encode())
+        fingerprint.update(str(entry.guardian.id if entry.guardian else None).encode())
+        fingerprint.update(str(entry.link.id if entry.link else None).encode())
     preview = BatchPreview(
         rows=[item.row for item in planned],
         course_count=len(course_ids),
@@ -337,10 +619,10 @@ def apply_batch(
         raise UnprocessableError("Corrige los errores de la vista previa antes de confirmar.")
 
     school_id = current.school_id
+    overwrite = set(payload.overwrite_student_numbers)
+    created_guardians: dict[str, GuardianProfile] = {}
     try:
         for entry in planned:
-            if entry.row.action == "existing":
-                continue
             profile = entry.profile
             if profile is None:
                 profile = StudentProfile(
@@ -348,9 +630,28 @@ def apply_batch(
                     student_number=entry.data.number,
                     first_name=entry.data.first_name,
                     last_name=entry.data.last_name,
+                    birth_date=entry.birth_date,
                 )
                 db.add(profile)
                 db.flush()
+                entry.profile = profile
+            changed = _apply_data(
+                db, school_id, entry, overwrite, created_guardians, payload.starts_on
+            )
+            if changed and entry.row.action != "create":
+                preview.updated += 1
+                record_audit_event(
+                    db,
+                    school_id=school_id,
+                    actor_id=current.membership.user_id,
+                    action="student_profile.batch_update",
+                    target_type="student_profile",
+                    target_id=str(profile.id),
+                    changes={"fields": changed},
+                    request_id=request.state.request_id,
+                )
+            if entry.row.action == "existing":
+                continue
             if entry.previous is not None:
                 entry.previous.status = "transferred"
                 entry.previous.ends_on = payload.starts_on - timedelta(days=1)
