@@ -52,6 +52,10 @@ BOOKS_READ = "books:read"
 CONDUCT_REPORT = "conduct:report"
 CONDUCT_MANAGE = "conduct:manage"
 
+# Matrícula (app/modules/admissions): llenar la ficha interna, generar enlaces
+# públicos para las familias y verificar/aprobar lo que ellas envían.
+ADMISSIONS_MANAGE = "admissions:manage"
+
 ALL_PERMISSIONS: dict[str, str] = {
     USERS_MANAGE: "Invitar, desactivar y administrar usuarios del colegio",
     ROLES_MANAGE: "Ver y editar roles y su matriz de permisos",
@@ -73,6 +77,7 @@ ALL_PERMISSIONS: dict[str, str] = {
     BOOKS_READ: "Consultar el catálogo de libros y la propia biblioteca",
     CONDUCT_REPORT: "Registrar faltas de conducta de alumnos",
     CONDUCT_MANAGE: "Administrar el catálogo de conducta y resolver o anular casos",
+    ADMISSIONS_MANAGE: "Registrar matrículas, generar enlaces para familias y aprobar solicitudes",
 }
 
 # Rol -> permisos por defecto, usado solo por el seed para poblar role_permissions.
@@ -88,6 +93,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         BOOKS_READ,
         CONDUCT_REPORT,
         CONDUCT_MANAGE,
+        ADMISSIONS_MANAGE,
     ],
     "teacher": [
         COURSE_READ,

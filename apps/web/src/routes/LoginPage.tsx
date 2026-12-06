@@ -60,7 +60,7 @@ function CognitoLoginPanel({ onLogin }: { onLogin: () => Promise<void> }) {
     <div className="flex min-h-screen items-center justify-center bg-brand-50 px-4">
       <div className="w-full max-w-sm rounded-xl border border-brand-100 bg-white p-8 text-center shadow-sm">
         <LoginBrandHeader />
-        <p className="mb-6 text-sm text-slate-500">Inicia sesión con tu cuenta del colegio.</p>
+        <p className="mb-6 text-sm text-slate-500">Inicia sesión con tu cuenta del colegio TEST.</p>
 
         {error && (
           <p role="alert" className="mb-3 text-sm text-red-600">

@@ -1,16 +1,48 @@
+import type { CSSProperties } from "react";
 import Image from "next/image";
 import { AULA_VIRTUAL_URL, SCHOOL_NAME } from "@/lib/config";
 import { ArrowRightIcon, SparkIcon } from "./icons";
+import { EspecialidadesScramble } from "./EspecialidadesScramble";
+
+// Fundido de la foto con el azul del fondo mediante máscara (sin capas
+// encima, que dejaban líneas finas en los bordes).
+const HERO_PHOTO_FADE: CSSProperties = {
+  maskImage:
+    "linear-gradient(to right, transparent, #000 28%), linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent)",
+  maskComposite: "intersect",
+  WebkitMaskImage:
+    "linear-gradient(to right, transparent, #000 28%), linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent)",
+  WebkitMaskComposite: "source-in",
+};
+
+const HERO_BAND_FADE: CSSProperties = {
+  maskImage: "linear-gradient(to bottom, transparent, #000 22%)",
+  WebkitMaskImage: "linear-gradient(to bottom, transparent, #000 22%)",
+};
 
 export function Hero() {
   return (
-    <section
-      id="top"
-      className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand-800 to-brand-700"
-    >
+    <section id="top" className="relative overflow-hidden bg-brand-900">
+      {/* Foto de fondo en pantallas medianas y grandes: se muestra completa
+          (alumnas y letrero de matrícula) a la derecha, cerca de su tamaño real
+          para que no se pixelee, y se funde con el azul por los bordes. */}
+      <div
+        aria-hidden="true"
+        className="absolute right-0 top-1/2 hidden aspect-[1740/964] w-[52%] -translate-y-1/2 lg:block xl:w-[56%]"
+        style={HERO_PHOTO_FADE}
+      >
+        <Image
+          src="/img/hero_fondo.webp"
+          alt=""
+          fill
+          priority
+          sizes="(min-width: 1280px) 56vw, 52vw"
+          className="object-cover"
+        />
+      </div>
 
-      <div className="relative mx-auto grid max-w-6xl gap-12 px-6 py-20 md:grid-cols-2 md:items-center md:py-28">
-        <div>
+      <div className="relative mx-auto max-w-6xl px-6 pt-20 lg:py-28">
+        <div className="max-w-xl lg:max-w-lg">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-white ring-1 ring-inset ring-white/20">
             <SparkIcon className="h-3.5 w-3.5 text-accent-300" />
             Admisiones 2027 abiertas
@@ -25,6 +57,8 @@ export function Hero() {
             bajo el lema <span className="text-accent-300">Dios, Patria y Ciencia</span>, con una
             comunidad cercana y docentes comprometidos.
           </p>
+
+          <EspecialidadesScramble />
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
             <a
@@ -43,18 +77,13 @@ export function Hero() {
           </div>
         </div>
 
-        <div className="relative hidden md:block">
-          <div className="absolute inset-0 rotate-3 rounded-3xl bg-white/10" />
-          <div className="relative overflow-hidden rounded-3xl bg-white p-2 shadow-2xl">
-            <Image
-              src="/img/img_promo_matricula.webp"
-              alt="Matrícula 2027 abierta en Colegio Coronel Francisco Linares"
-              width={1290}
-              height={482}
-              className="w-full rounded-2xl object-cover"
-              priority
-            />
-          </div>
+        {/* En celular y tableta la foto va completa debajo de los botones. */}
+        <div
+          aria-hidden="true"
+          className="relative -mx-6 mt-12 aspect-[1740/964] lg:hidden"
+          style={HERO_BAND_FADE}
+        >
+          <Image src="/img/hero_fondo.webp" alt="" fill sizes="100vw" className="object-cover" />
         </div>
       </div>
     </section>

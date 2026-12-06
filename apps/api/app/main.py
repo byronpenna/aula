@@ -8,13 +8,15 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, install_request_logging
 from app.modules.academics.bulk_enrollment import router as enrollment_batch_router
 from app.modules.academics.router import router as academics_router
+from app.modules.admissions.router import public_router as admissions_public_router
+from app.modules.admissions.router import router as admissions_router
 from app.modules.attendance.router import router as attendance_router
 from app.modules.billing.family import router as family_payments_router
 from app.modules.billing.router import router as billing_router
 from app.modules.books.router import router as books_router
 from app.modules.books.router import webhook_router as books_webhook_router
-from app.modules.conduct.router import router as conduct_router
 from app.modules.calendar_sync.router import oauth_router as google_oauth_router
+from app.modules.conduct.router import router as conduct_router
 from app.modules.evaluations.router import router as evaluations_router
 from app.modules.files.router import router as files_router
 from app.modules.grading.router import router as grading_router
@@ -24,6 +26,7 @@ from app.modules.messaging.router import router as messaging_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.public_site.router import public_router as public_site_public_router
 from app.modules.public_site.router import router as public_site_router
+from app.modules.reports.assistant import router as report_assistant_router
 from app.modules.reports.consolidated import router as consolidated_reports_router
 from app.modules.reports.early_followup import router as early_followup_router
 from app.modules.reports.router import router as reports_router
@@ -52,6 +55,7 @@ app.add_middleware(
 api_v1 = "/api/v1"
 app.include_router(identity_router, prefix=api_v1)
 app.include_router(academics_router, prefix=api_v1)
+app.include_router(admissions_router, prefix=api_v1)
 app.include_router(attendance_router, prefix=api_v1)
 app.include_router(conduct_router, prefix=api_v1)
 app.include_router(enrollment_batch_router, prefix=api_v1)
@@ -69,9 +73,13 @@ app.include_router(student_activity_router, prefix=api_v1)
 app.include_router(reports_router, prefix=api_v1)
 app.include_router(consolidated_reports_router, prefix=api_v1)
 app.include_router(early_followup_router, prefix=api_v1)
+app.include_router(report_assistant_router, prefix=api_v1)
 # Sin prefijo /api/v1 a propósito: en infra/lib/api-stack.ts esta ruta va sin
 # autorizador de Cognito (visitantes anónimos del sitio público).
 app.include_router(public_site_public_router)
+# Igual criterio: el formulario de matrícula que llenan las familias desde el
+# enlace que les manda el colegio (ver admissions/router.py::public_router).
+app.include_router(admissions_public_router)
 # Igual que arriba: el webhook de Wompi lo llama el servidor de Wompi, no un
 # usuario autenticado (ver books/router.py::webhook_router).
 app.include_router(books_webhook_router)

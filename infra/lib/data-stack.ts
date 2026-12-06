@@ -9,6 +9,12 @@ export interface DataStackProps extends cdk.StackProps {
   appSecurityGroup: ec2.ISecurityGroup;
   migrationRunnerSecurityGroup: ec2.ISecurityGroup;
   environmentName: string;
+  /** RDS Proxy delante de la instancia. Por defecto solo en prod: en dev, con
+   * poco tráfico, el proxy no aporta (no hay ráfagas de conexiones que agrupar),
+   * cuesta ~22 USD/mes (mínimo 2 vCPU) y AWS lo dejó en `suspended` tras semanas
+   * sin conexiones (2026-11-03), sin forma de reactivarlo. Sin proxy, las
+   * Lambdas se conectan directo a la instancia (TLS igual, `sslmode=require`). */
+  useProxy?: boolean;
 }
 
 /**
@@ -20,7 +26,9 @@ export interface DataStackProps extends cdk.StackProps {
  */
 export class DataStack extends cdk.Stack {
   public readonly databaseSecret: secretsmanager.ISecret;
-  public readonly proxyEndpoint: string;
+  /** Host al que se conectan las Lambdas: el proxy si `useProxy`, si no la
+   * instancia directamente. */
+  public readonly dbEndpoint: string;
 
   constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
@@ -72,20 +80,23 @@ export class DataStack extends cdk.Stack {
       publiclyAccessible: false,
     });
 
-    const proxy = new rds.DatabaseProxy(this, "DatabaseProxy", {
-      proxyTarget: rds.ProxyTarget.fromInstance(instance),
-      secrets: [instance.secret!],
-      vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-      securityGroups: [dataSecurityGroup],
-      requireTLS: true,
-      iamAuth: false,
-    });
-
     this.databaseSecret = instance.secret!;
-    this.proxyEndpoint = proxy.endpoint;
+    this.dbEndpoint = instance.dbInstanceEndpointAddress;
 
-    new cdk.CfnOutput(this, "ProxyEndpoint", { value: proxy.endpoint });
+    if (props.useProxy ?? isProd) {
+      const proxy = new rds.DatabaseProxy(this, "DatabaseProxy", {
+        proxyTarget: rds.ProxyTarget.fromInstance(instance),
+        secrets: [instance.secret!],
+        vpc: props.vpc,
+        vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+        securityGroups: [dataSecurityGroup],
+        requireTLS: true,
+        iamAuth: false,
+      });
+      this.dbEndpoint = proxy.endpoint;
+    }
+
+    new cdk.CfnOutput(this, "DbEndpoint", { value: this.dbEndpoint });
     new cdk.CfnOutput(this, "DatabaseSecretArn", { value: instance.secret!.secretArn });
   }
 }

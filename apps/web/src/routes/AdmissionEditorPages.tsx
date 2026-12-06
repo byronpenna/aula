@@ -1,0 +1,265 @@
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useParams } from "react-router-dom";
+import { AdmissionFormFields, SchoolUseFields } from "../components/AdmissionFormFields";
+import { Breadcrumbs } from "../components/Breadcrumbs";
+import { ErrorState, LoadingState } from "../components/States";
+import { useAuth } from "../context/AuthContext";
+import {
+  STATUS_CLASSES,
+  STATUS_LABELS,
+  admissionsApi,
+  defaultSchoolYear,
+  emptyForm,
+  emptySchoolUse,
+  folioLabel,
+  formFromServer,
+  schoolUseFromServer,
+  validateForm,
+  type AdmissionDetail,
+  type AdmissionForm,
+  type SchoolUse,
+} from "../lib/admissions";
+
+const dateTimeFormat = new Intl.DateTimeFormat("es-SV", { dateStyle: "medium", timeStyle: "short" });
+
+function focusFirstError() {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>("[aria-invalid='true']")?.scrollIntoView({ block: "center" });
+    document.querySelector<HTMLElement>("input[aria-invalid='true']")?.focus({ preventScroll: true });
+  });
+}
+
+/** Matrícula interna: la llena el personal en el colegio y queda aprobada al guardar. */
+export function AdmissionNewPage() {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const [schoolYear, setSchoolYear] = useState(String(defaultSchoolYear()));
+  const [form, setForm] = useState<AdmissionForm>(emptyForm);
+  const [schoolUse, setSchoolUse] = useState<SchoolUse>(() => ({
+    ...emptySchoolUse(),
+    enrollment_date: new Date().toLocaleDateString("en-CA"),
+  }));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const save = useMutation({
+    mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse),
+    onSuccess: async (created) => {
+      await client.invalidateQueries({ queryKey: ["admissions"] });
+      navigate(`/admin/matricula/${created.id}`, { replace: true, state: { created: true } });
+    },
+  });
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const found = validateForm(form);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return focusFirstError();
+    save.mutate();
+  }
+
+  return (
+    <form noValidate onSubmit={handleSubmit} className="space-y-5">
+      <Breadcrumbs items={[
+        { label: "Administración", to: "/admin" },
+        { label: "Matrícula", to: "/admin/matricula" },
+        { label: "Nueva matrícula" },
+      ]} />
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">Nueva matrícula</h1>
+          <p className="mt-1 text-sm text-slate-700">
+            Ficha llenada en el colegio: queda aprobada al guardarla, con usted como responsable de la revisión.
+          </p>
+        </div>
+        <label className="text-sm font-medium text-slate-800">
+          Año lectivo
+          <input type="number" min={2000} max={2100} value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)}
+            className="focus-ring mt-1 block min-h-11 w-28 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums" />
+        </label>
+      </header>
+
+      <AdmissionFormFields value={form} onChange={setForm} errors={errors} disabled={save.isPending} />
+      <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} />
+
+      {Object.keys(errors).length > 0 && (
+        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          Faltan {Object.keys(errors).length} dato(s) obligatorio(s). Revise los campos marcados en rojo.
+        </p>
+      )}
+      {save.isError && <ErrorState error={save.error} />}
+      <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 border-t border-brand-100 bg-brand-50/95 px-1 py-3 backdrop-blur">
+        <button type="button" className="admin-row-action" onClick={() => navigate("/admin/matricula")}>Cancelar</button>
+        <button type="submit" disabled={save.isPending}
+          className="focus-ring min-h-11 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+          {save.isPending ? "Guardando…" : "Guardar matrícula"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Detalle de una solicitud: revisión, corrección de datos y aprobación o rechazo. */
+export function AdmissionDetailPage() {
+  const { admissionId = "" } = useParams();
+  const { activeSchoolId } = useAuth();
+  const detail = useQuery({
+    queryKey: ["admission", activeSchoolId, admissionId],
+    queryFn: () => admissionsApi.get(admissionId),
+  });
+  if (detail.isLoading) return <LoadingState />;
+  if (detail.error) return <ErrorState error={detail.error} />;
+  if (!detail.data) return null;
+  // key: al aprobar/guardar, el servidor devuelve la versión nueva y el editor se
+  // reinicia con ella en vez de conservar un borrador local desfasado.
+  return <AdmissionReview key={`${detail.data.id}-${detail.data.status}`} application={detail.data} />;
+}
+
+function AdmissionReview({ application }: { application: AdmissionDetail }) {
+  const client = useQueryClient();
+  const { activeSchoolId } = useAuth();
+  const [form, setForm] = useState<AdmissionForm>(() => formFromServer(application.form));
+  const [schoolUse, setSchoolUse] = useState<SchoolUse>(() => {
+    const value = schoolUseFromServer(application.school_use);
+    if (application.status === "pending_review" && !value.enrollment_date) {
+      value.enrollment_date = new Date().toLocaleDateString("en-CA");
+    }
+    return value;
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const editable = application.status !== "rejected";
+  const pending = application.status === "pending_review";
+
+  async function refresh(updated: AdmissionDetail, text: string) {
+    client.setQueryData(["admission", activeSchoolId, application.id], updated);
+    await client.invalidateQueries({ queryKey: ["admissions"] });
+    setDirty(false);
+    setMessage(text);
+  }
+
+  const save = useMutation({
+    mutationFn: () => admissionsApi.update(application.id, form, schoolUse),
+    onSuccess: (updated) => {
+      setForm(formFromServer(updated.form));
+      return refresh(updated, "Cambios guardados.");
+    },
+  });
+  // Al aprobar se guardan primero las correcciones al formulario, si las hay,
+  // para que lo aprobado sea exactamente lo que el revisor ve en pantalla.
+  const approve = useMutation({
+    mutationFn: async () => {
+      if (dirty) await admissionsApi.update(application.id, form, schoolUse);
+      return admissionsApi.approve(application.id, schoolUse, notes);
+    },
+    onSuccess: (updated) => refresh(updated, "Matrícula aprobada."),
+  });
+  const reject = useMutation({
+    mutationFn: () => admissionsApi.reject(application.id, notes.trim()),
+    onSuccess: (updated) => refresh(updated, "Solicitud rechazada."),
+  });
+  const busy = save.isPending || approve.isPending || reject.isPending;
+
+  function checkForm() {
+    const found = validateForm(form);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      focusFirstError();
+      return false;
+    }
+    return true;
+  }
+
+  const student = `${application.student_first_names} ${application.student_last_names}`;
+
+  return (
+    <div className="space-y-5">
+      <Breadcrumbs items={[
+        { label: "Administración", to: "/admin" },
+        { label: "Matrícula", to: "/admin/matricula" },
+        { label: `Ficha ${folioLabel(application.folio)}` },
+      ]} />
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold tabular-nums text-brand-700">
+            Ficha N.º {folioLabel(application.folio)} · Matrícula {application.school_year}
+          </p>
+          <h1 className="font-display text-2xl font-bold">{student}</h1>
+          <p className="mt-1 text-sm text-slate-700">
+            {application.source === "public"
+              ? `Enviada por la familia${application.link_label ? ` desde el enlace “${application.link_label}”` : ""}`
+              : `Registrada en el colegio${application.created_by_name ? ` por ${application.created_by_name}` : ""}`}
+            {" · "}{dateTimeFormat.format(new Date(application.created_at))}
+          </p>
+        </div>
+        <span className={`inline-flex rounded-full px-3 py-1 text-sm font-medium ring-1 ring-inset ${STATUS_CLASSES[application.status]}`}>
+          {STATUS_LABELS[application.status]}
+        </span>
+      </header>
+
+      {pending && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Verifique la información antes de aprobar</p>
+          <p className="mt-1">
+            Compare los datos con la partida de nacimiento, el DUI del representante y la documentación
+            entregada. Puede corregir cualquier dato aquí mismo; los cambios se guardan al aprobar.
+          </p>
+        </div>
+      )}
+      {application.reviewed_at && (
+        <div className="rounded-xl border border-brand-100 bg-white p-4 text-sm text-slate-700">
+          <p>
+            <span className="font-semibold text-brand-900">
+              {application.status === "rejected" ? "Rechazada" : "Recibido y revisado"}
+            </span>
+            {application.reviewed_by_name && ` por ${application.reviewed_by_name}`}
+            {" · "}{dateTimeFormat.format(new Date(application.reviewed_at))}
+          </p>
+          {application.review_notes && <p className="mt-1 whitespace-pre-line">Observaciones: {application.review_notes}</p>}
+        </div>
+      )}
+      {message && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+
+      <AdmissionFormFields value={form} errors={errors} disabled={!editable || busy}
+        onChange={(next) => { setForm(next); setDirty(true); setMessage(null); }} />
+      <SchoolUseFields value={schoolUse} disabled={!editable || busy}
+        onChange={(next) => { setSchoolUse(next); setDirty(true); setMessage(null); }} />
+
+      {pending && (
+        <section className="rounded-2xl border border-brand-100 bg-white p-4 sm:p-6">
+          <h2 className="font-display text-lg font-semibold text-brand-900">Decisión</h2>
+          <label className="mt-3 block text-sm font-medium text-slate-800">
+            Observaciones
+            <textarea rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)}
+              className="focus-ring mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <span className="mt-1 block text-xs font-normal text-slate-600">Obligatorias para rechazar: explique el motivo.</span>
+          </label>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button type="button" className="admin-row-action text-red-700" disabled={busy || !notes.trim()}
+              onClick={() => reject.mutate()}>
+              {reject.isPending ? "Rechazando…" : "Rechazar solicitud"}
+            </button>
+            <button type="button" disabled={busy}
+              onClick={() => { if (checkForm()) approve.mutate(); }}
+              className="focus-ring min-h-11 rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+              {approve.isPending ? "Aprobando…" : "Aprobar matrícula"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {(save.error || approve.error || reject.error) && <ErrorState error={save.error ?? approve.error ?? reject.error} />}
+
+      {editable && dirty && (
+        <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 border-t border-brand-100 bg-brand-50/95 px-1 py-3 backdrop-blur">
+          <button type="button" disabled={!dirty || busy}
+            onClick={() => { if (checkForm()) save.mutate(); }}
+            className="focus-ring min-h-11 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+            {save.isPending ? "Guardando…" : "Guardar cambios"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

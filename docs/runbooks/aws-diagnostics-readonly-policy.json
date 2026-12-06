@@ -1,0 +1,61 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RdsProxyAndDbRead",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DescribeDBProxies",
+        "rds:DescribeDBProxyTargetGroups",
+        "rds:DescribeDBProxyTargets",
+        "rds:DescribeDBProxyEndpoints",
+        "rds:DescribeDBInstances",
+        "rds:DescribeEvents",
+        "rds:DescribeDBLogFiles",
+        "rds:DownloadDBLogFilePortion"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ProxyRoleRead",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:ListRolePolicies",
+        "iam:GetRolePolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion"
+      ],
+      "Resource": [
+        "arn:aws:iam::861418247819:role/Aula-dev-Data-*",
+        "arn:aws:iam::861418247819:policy/*"
+      ]
+    },
+    {
+      "Sid": "DbSecretMetadataOnly",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:DescribeSecret"
+      ],
+      "Resource": "arn:aws:secretsmanager:us-east-1:861418247819:secret:aula/dev/db-credentials-*"
+    },
+    {
+      "Sid": "NetworkKmsMetricsAuditRead",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeNetworkInterfaces",
+        "kms:DescribeKey",
+        "cloudwatch:GetMetricData",
+        "cloudwatch:ListMetrics",
+        "cloudtrail:LookupEvents",
+        "health:DescribeEvents",
+        "health:DescribeEventDetails"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -35,6 +35,9 @@ import { EarlyFollowupPage } from "./routes/EarlyFollowupPage";
 import { ReportChartsPage } from "./routes/ReportChartsPage";
 import { ConsolidatedReportsPage } from "./routes/ConsolidatedReportsPage";
 import { AccountingPage } from "./routes/AccountingPage";
+import { AdmissionsAdminPage } from "./routes/AdmissionsAdminPage";
+import { AdmissionDetailPage, AdmissionNewPage } from "./routes/AdmissionEditorPages";
+import { PublicAdmissionPage } from "./routes/PublicAdmissionPage";
 
 // Carga perezosa a propósito: arrastra pdfjs-dist y epubjs (~800kB juntos), que
 // no deben inflar el bundle principal para quien nunca abre un libro.
@@ -54,6 +57,9 @@ function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/callback" element={<CallbackPage />} />
+            {/* Pública, sin sesión: formulario de matrícula que el colegio envía
+                a las familias (queda pendiente de revisión al enviarse). */}
+            <Route path="/matricula/:token" element={<PublicAdmissionPage />} />
             {/* Fuera de <AppShell> a propósito: lector de libros a pantalla
                 completa, sin el header/nav del sitio (ver BookReaderPage.tsx). */}
             <Route
@@ -90,6 +96,9 @@ function App() {
                 <Route path="/admin" element={<AdminDashboardPage />} />
                 <Route path="/admin/academics" element={<AcademicsAdminPage />} />
                 <Route path="/admin/students" element={<StudentsAdminPage />} />
+                <Route path="/admin/matricula" element={<AdmissionsAdminPage />} />
+                <Route path="/admin/matricula/nueva" element={<AdmissionNewPage />} />
+                <Route path="/admin/matricula/:admissionId" element={<AdmissionDetailPage />} />
                 <Route path="/admin/guardians" element={<GuardiansAdminPage />} />
                 <Route path="/admin/conduct" element={<ConductAdminPage />} />
                 <Route path="/admin/users" element={<AdminUsersPage />} />

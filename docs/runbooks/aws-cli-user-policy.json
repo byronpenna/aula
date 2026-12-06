@@ -187,6 +187,26 @@
         "route53:GetChange"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "SesManageColegioDomainIdentity",
+      "Effect": "Allow",
+      "Action": [
+        "ses:GetEmailIdentity",
+        "ses:PutEmailIdentityMailFromAttributes",
+        "ses:SendEmail",
+        "ses:SendRawEmail"
+      ],
+      "Resource": "arn:aws:ses:us-east-1:861418247819:identity/colegiocoronelfranciscolinares.com"
+    },
+    {
+      "Sid": "SesAccountProductionAccess",
+      "Effect": "Allow",
+      "Action": [
+        "ses:GetAccount",
+        "ses:PutAccountDetails"
+      ],
+      "Resource": "*"
     }
   ]
 }

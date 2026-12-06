@@ -19,6 +19,7 @@ const sections: { title?: string; items: AdminNavItem[] }[] = [
     title: "Gestión escolar",
     items: [
       { to: "/admin/academics", label: "Academia", icon: "academics", permission: "academics:manage" },
+      { to: "/admin/matricula", label: "Matrícula", icon: "enrollment", permission: "admissions:manage" },
       { to: "/admin/students", label: "Alumnos", icon: "student", permission: "enrollment:manage" },
       { to: "/admin/guardians", label: "Tutores", icon: "guardians", permission: "guardian_link:manage" },
       { to: "/admin/conduct", label: "Conducta", icon: "conduct", permission: "conduct:manage" },

@@ -24,6 +24,9 @@ dependencies = [
     # (sección nueva, Google Calendar: cifra access/refresh tokens en reposo) por
     # el mismo criterio que el pin de bcrypt.
     "cryptography==50.0.1",
+    # Asistente de IA de la reportería (reports/assistant.py): SDK oficial de
+    # Anthropic para consultar a Claude con el contexto de los reportes.
+    "anthropic==2.16.0",
 ]
 
 [project.optional-dependencies]

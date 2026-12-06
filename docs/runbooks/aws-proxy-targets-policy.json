@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReRegisterAulaDevProxyTarget",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DeregisterDBProxyTargets",
+        "rds:RegisterDBProxyTargets"
+      ],
+      "Resource": [
+        "arn:aws:rds:us-east-1:861418247819:db-proxy:prx-09d4df8a21db3d38f",
+        "arn:aws:rds:us-east-1:861418247819:target-group:*",
+        "arn:aws:rds:us-east-1:861418247819:db:aula-dev-data-databaseb269d8bb-yosamgnfda8m"
+      ]
+    }
+  ]
+}

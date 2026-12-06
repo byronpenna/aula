@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     google_token_encryption_key: str = "3-ZJSyfEJFHc9NQE56-vhAxpy6f8O9O59R_ElQq10So="
     google_secret_arn: str | None = None
 
+    # Asistente de IA de la reportería (reports/assistant.py). Sin llave, el
+    # endpoint responde 503 con un mensaje claro y el resto de la reportería
+    # funciona igual. En local va en ANTHROPIC_API_KEY (.env); en cloud SIEMPRE
+    # viene de Secrets Manager vía ANTHROPIC_SECRET_ARN (campo `api_key`), igual
+    # patrón que Wompi/Google.
+    anthropic_api_key: str | None = None
+    anthropic_secret_arn: str | None = None
+    report_assistant_model: str = "claude-opus-5-5"
+
     # :5173 es apps/web (Vite) en dev; :3000 es apps/public_web (Next.js) en dev,
     # cuyo área admin llama a esta API (sección 7).
     allowed_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
@@ -188,6 +197,21 @@ def _resolve_google_secrets(settings: Settings) -> Settings:
     )
 
 
+def _resolve_anthropic_secret(settings: Settings) -> Settings:
+    """Resuelve la llave de la API de Anthropic (asistente de reportería) desde
+    Secrets Manager, igual patrón que `_resolve_wompi_secrets`. Con el secreto
+    en placeholder ("{}") la llave queda en None y el asistente responde 503."""
+    import json
+
+    import boto3
+
+    client = boto3.client("secretsmanager")
+    secret = json.loads(
+        client.get_secret_value(SecretId=settings.anthropic_secret_arn)["SecretString"]
+    )
+    return settings.model_copy(update={"anthropic_api_key": secret.get("api_key") or None})
+
+
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
@@ -197,4 +221,6 @@ def get_settings() -> Settings:
         settings = _resolve_wompi_secrets(settings)
     if settings.google_secret_arn:
         settings = _resolve_google_secrets(settings)
+    if settings.anthropic_secret_arn:
+        settings = _resolve_anthropic_secret(settings)
     return settings

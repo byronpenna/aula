@@ -1,4 +1,5 @@
 import { ReportNavigation } from "../components/ReportNavigation";
+import { ReportAssistant } from "../components/ReportAssistant";
 import { DatePicker } from "../components/DatePicker";
 import { Fragment, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -182,6 +183,9 @@ function ConsolidatedReport({ schoolId, userId }: { schoolId: string; userId: st
                 <ReportMetrics totals={report.data.total} />
               </section>
               <GroupComparison groups={report.data.groups} groupBy={applied.group_by} />
+              {/* key: al aplicar otros filtros la conversación empieza de cero,
+                  porque las respuestas anteriores hablaban de otro reporte. */}
+              <ReportAssistant key={JSON.stringify(applied)} schoolId={schoolId} filters={applied} />
             </>
           )}
         </div>

@@ -46,6 +46,7 @@ _ensure_test_database()
 
 from app.db.base import Base  # noqa: E402
 from app.modules.academics import models as academics_models  # noqa: E402,F401
+from app.modules.admissions import models as admissions_models  # noqa: E402,F401
 from app.modules.attendance import models as attendance_models  # noqa: E402,F401
 from app.modules.billing import models as billing_models  # noqa: E402,F401
 from app.modules.books import models as books_models  # noqa: E402,F401

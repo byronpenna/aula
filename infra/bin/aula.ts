@@ -72,7 +72,7 @@ const api = new ApiStack(app, `${prefix}-Api`, {
   vpc: network.vpc,
   appSecurityGroup: network.appSecurityGroup,
   migrationRunnerSecurityGroup: network.migrationRunnerSecurityGroup,
-  dbProxyEndpoint: data.proxyEndpoint,
+  dbEndpoint: data.dbEndpoint,
   dbSecret: data.databaseSecret,
   userPool: identity.userPool,
   userPoolClient: identity.userPoolClient,

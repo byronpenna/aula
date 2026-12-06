@@ -54,7 +54,9 @@ export interface ApiStackProps extends cdk.StackProps {
   vpc: ec2.IVpc;
   appSecurityGroup: ec2.ISecurityGroup;
   migrationRunnerSecurityGroup: ec2.ISecurityGroup;
-  dbProxyEndpoint: string;
+  /** Host de Postgres (RDS Proxy o la instancia directa, ver DataStack.useProxy).
+   * Viaja en DB_PROXY_ENDPOINT por compatibilidad con app/core/config.py. */
+  dbEndpoint: string;
   dbSecret: secretsmanager.ISecret;
   userPool: cognito.UserPool;
   userPoolClient: cognito.UserPoolClient;
@@ -145,6 +147,17 @@ export class ApiStack extends cdk.Stack {
       secretStringValue: cdk.SecretValue.unsafePlainText("{}"),
     });
 
+    // Llave de la API de Anthropic (asistente de IA de la reportería,
+    // reports/assistant.py). Igual patrón que wompiSecret: placeholder vacío
+    // hasta reemplazarlo manualmente con `{"api_key": "sk-ant-..."}` (llave
+    // creada en https://platform.claude.com/ → API keys). Con "{}" el asistente
+    // responde 503 "no configurado" y el resto de la reportería no cambia.
+    const anthropicSecret = new secretsmanager.Secret(this, "AnthropicSecret", {
+      secretName: `aula/${props.environmentName}/anthropic`,
+      description: "Llave de la API de Anthropic (asistente de reportería): api_key.",
+      secretStringValue: cdk.SecretValue.unsafePlainText("{}"),
+    });
+
     const apiLogGroup = new logs.LogGroup(this, "ApiLogGroup", {
       retention:
         props.environmentName === "prod" ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
@@ -171,7 +184,7 @@ export class ApiStack extends cdk.Stack {
       logGroup: apiLogGroup,
       environment: {
         APP_ENV: props.environmentName,
-        DB_PROXY_ENDPOINT: props.dbProxyEndpoint,
+        DB_PROXY_ENDPOINT: props.dbEndpoint,
         DB_SECRET_ARN: props.dbSecret.secretArn,
         COGNITO_ISSUER: `https://cognito-idp.${this.region}.amazonaws.com/${props.userPool.userPoolId}`,
         COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
@@ -192,6 +205,7 @@ export class ApiStack extends cdk.Stack {
         WOMPI_SECRET_ARN: wompiSecret.secretArn,
         GOOGLE_CLIENT_ID: props.googleClientId ?? "",
         GOOGLE_SECRET_ARN: googleSecret.secretArn,
+        ANTHROPIC_SECRET_ARN: anthropicSecret.secretArn,
         // Placeholder hasta más abajo: el dominio real (httpApi.apiEndpoint) solo
         // se conoce después de crear el HttpApi, que a su vez necesita este
         // Lambda para su integración — se corrige con addEnvironment() una vez
@@ -204,6 +218,7 @@ export class ApiStack extends cdk.Stack {
     filesBucket.grantReadWrite(this.apiFunction);
     wompiSecret.grantRead(this.apiFunction);
     googleSecret.grantRead(this.apiFunction);
+    anthropicSecret.grantRead(this.apiFunction);
     // Alta administrada de usuarios (Fase 3): el único permiso Admin* que necesita
     // el backend hoy es crear la cuenta con una contraseña temporal ya definida en
     // el propio formulario (AdminCreateUser la acepta directamente, sin necesitar
@@ -221,12 +236,18 @@ export class ApiStack extends cdk.Stack {
     // SES todavía no tiene verificada (el security.test.ts de este repo también
     // rechaza cualquier política con Resource "*"). Acotado al ARN de esa
     // identidad exacta — ningún otro `ses:*` (no hace falta enviar como otra
-    // dirección ni leer plantillas).
+    // dirección ni leer plantillas). Incluye también el ARN del dominio: si lo
+    // verificado en SES es el dominio (no la dirección exacta), SES autoriza el
+    // envío contra `identity/<dominio>` y sin ese ARN fallaría con AccessDenied.
     if (props.sesFromEmail) {
+      const sesDomain = props.sesFromEmail.split("@")[1];
       this.apiFunction.addToRolePolicy(
         new iam.PolicyStatement({
           actions: ["ses:SendEmail", "ses:SendRawEmail"],
-          resources: [`arn:aws:ses:${this.region}:${this.account}:identity/${props.sesFromEmail}`],
+          resources: [
+            `arn:aws:ses:${this.region}:${this.account}:identity/${props.sesFromEmail}`,
+            `arn:aws:ses:${this.region}:${this.account}:identity/${sesDomain}`,
+          ],
         }),
       );
     }
@@ -247,7 +268,7 @@ export class ApiStack extends cdk.Stack {
       securityGroups: [props.migrationRunnerSecurityGroup],
       environment: {
         APP_ENV: props.environmentName,
-        DB_PROXY_ENDPOINT: props.dbProxyEndpoint,
+        DB_PROXY_ENDPOINT: props.dbEndpoint,
         DB_SECRET_ARN: props.dbSecret.secretArn,
         COGNITO_ISSUER: `https://cognito-idp.${this.region}.amazonaws.com/${props.userPool.userPoolId}`,
         COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
@@ -313,6 +334,17 @@ export class ApiStack extends cdk.Stack {
     httpApi.addRoutes({
       path: "/public/{proxy+}",
       methods: [apigwv2.HttpMethod.GET],
+      integration,
+    });
+
+    // Formulario de matrícula que llenan las familias desde el enlace que les
+    // manda el colegio (apps/api/app/modules/admissions/router.py). Única
+    // excepción de escritura bajo /public: la autorización es el token del enlace
+    // (secreto, revocable y con vencimiento), y lo enviado queda pendiente de
+    // revisión por alguien con admissions:manage antes de valer como matrícula.
+    httpApi.addRoutes({
+      path: "/public/admissions/{token}",
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       integration,
     });
 

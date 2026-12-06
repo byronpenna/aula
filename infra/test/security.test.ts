@@ -27,7 +27,7 @@ describe("infra security assertions", () => {
     vpc: network.vpc,
     appSecurityGroup: network.appSecurityGroup,
     migrationRunnerSecurityGroup: network.migrationRunnerSecurityGroup,
-    dbProxyEndpoint: data.proxyEndpoint,
+    dbEndpoint: data.dbEndpoint,
     dbSecret: data.databaseSecret,
     userPool: identity.userPool,
     userPoolClient: identity.userPoolClient,
@@ -44,7 +44,7 @@ describe("infra security assertions", () => {
     vpc: network.vpc,
     appSecurityGroup: network.appSecurityGroup,
     migrationRunnerSecurityGroup: network.migrationRunnerSecurityGroup,
-    dbProxyEndpoint: data.proxyEndpoint,
+    dbEndpoint: data.dbEndpoint,
     dbSecret: data.databaseSecret,
     userPool: identity.userPool,
     userPoolClient: identity.userPoolClient,
@@ -140,7 +140,7 @@ describe("infra security assertions", () => {
       expect(resources).not.toContain("*");
       for (const resource of resources) {
         const resolved = typeof resource === "string" ? resource : JSON.stringify(resource);
-        expect(resolved).toContain("identity/no-reply@example.com");
+        expect(resolved).toMatch(/identity\/(no-reply@example\.com|example\.com)"?/);
       }
     }
   });
