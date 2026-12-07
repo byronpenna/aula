@@ -48,6 +48,14 @@ class StudentProfileOut(BaseModel):
     birth_date: date | None
     photo_file_id: uuid.UUID | None
     user_id: uuid.UUID | None
+    # Bachillerato que cursa (catálogo de matrícula del colegio). Los nombres se
+    # resuelven al responder; `option_label` dice cómo se llama la opción
+    # ("Diplomado", "Especialidad") o None si el tipo no tiene opciones.
+    track_code: str | None = None
+    track_name: str | None = None
+    program_code: str | None = None
+    program_name: str | None = None
+    option_label: str | None = None
 
 
 class StudentProfileCreate(BaseModel):
@@ -71,6 +79,9 @@ class StudentProfileUpdate(BaseModel):
     last_name: str | None = None
     birth_date: date | None = None
     user_id: uuid.UUID | None = None
+    # Se envían juntos: el service valida la pareja contra el catálogo.
+    track_code: str | None = None
+    program_code: str | None = None
 
 
 class GuardianProfileStudentOut(BaseModel):

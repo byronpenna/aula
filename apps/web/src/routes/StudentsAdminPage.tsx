@@ -25,6 +25,7 @@ import { CloseIcon, PlusIcon, UploadIcon } from "../components/icons";
 import { StudentAvatar } from "../components/StudentAvatar";
 import { DatePicker } from "../components/DatePicker";
 import { CopyButton } from "../components/CopyButton";
+import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
 
 const inputClass =
   "focus-ring block min-h-10 w-full rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm text-brand-900 shadow-xs hover:border-brand-300 disabled:bg-brand-50 aria-invalid:border-red-400";
@@ -301,6 +302,11 @@ function StudentsAdminContent({ canManageUsers }: { canManageUsers: boolean }) {
                             {name}
                           </span>
                           <span className="block truncate text-xs text-brand-600 tabular-nums">Matrícula {student.student_number}</span>
+                          {student.track_code && (
+                            <span className="block truncate text-xs text-slate-600" title={trackSummary(student)}>
+                              {trackSummary(student)}
+                            </span>
+                          )}
                         </span>
                         {!student.user_id && (
                           <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">Sin cuenta</span>
@@ -428,10 +434,134 @@ function StudentDetailPanel({
         {updateMutation.isError && <div className="mt-3"><ErrorState error={updateMutation.error} /></div>}
       </Card>
 
+      <StudentTrackCard student={student} />
       {canManageUsers && <StudentAccountCard student={student} />}
       <StudentGuardiansCard student={student} />
       <StudentHistoryCard student={student} />
     </div>
+  );
+}
+
+/** "Técnico Vocacional · Salud y Bienestar Social": la opción es lo que distingue,
+ * así que va completa; del tipo solo se quita el "Bachillerato" repetido. */
+function trackSummary(student: StudentProfile): string {
+  const track = (student.track_name ?? student.track_code ?? "").replace(/^Bachillerato\s+/i, "");
+  return student.program_name ? `${track} · ${student.program_name}` : track;
+}
+
+// Bachillerato que cursa: viene de la ficha de matrícula al aprobarla, y se puede
+// corregir aquí (p. ej. si cambia de especialidad). Usa el mismo catálogo que
+// Administración > Matrícula > Bachilleratos.
+function StudentTrackCard({ student }: { student: StudentProfile }) {
+  const queryClient = useQueryClient();
+  const catalog = useAdmissionCatalog();
+  const ids = { track: useId(), program: useId() };
+  const [track, setTrack] = useState(student.track_code ?? "");
+  const [program, setProgram] = useState(student.program_code ?? "");
+
+  const save = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.patch<StudentProfile>(`/students/${student.id}`, {
+          track_code: track || null,
+          program_code: program || null,
+        })
+      ).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["students"] }),
+  });
+
+  // Se ofrece lo activo más lo que el alumno ya tiene, aunque se haya desactivado
+  // después (si no, el select no podría mostrar su valor actual).
+  const tracks = (catalog.data ?? []).filter((item) => item.active !== false || item.code === student.track_code);
+  const selectedTrack = tracks.find((item) => item.code === track);
+  const programs = (selectedTrack?.programs ?? []).filter(
+    (item) => item.active !== false || item.code === student.program_code,
+  );
+  const needsProgram = Boolean(selectedTrack?.option_label);
+  const dirty = track !== (student.track_code ?? "") || program !== (student.program_code ?? "");
+  const missingProgram = needsProgram && !program;
+
+  return (
+    <Card
+      title="Bachillerato"
+      description="Tipo de bachillerato y diplomado o especialidad que cursa. Se llena al aprobar su matrícula."
+    >
+      {catalog.isLoading && <LoadingState />}
+      {catalog.error && <ErrorState error={catalog.error} />}
+      {catalog.data && (
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (dirty && !missingProgram && !save.isPending) save.mutate();
+          }}
+        >
+          <fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <Field label="Tipo de bachillerato" htmlFor={ids.track}>
+              <select
+                id={ids.track}
+                className={inputClass}
+                value={track}
+                onChange={(event) => {
+                  setTrack(event.target.value);
+                  setProgram("");
+                  save.reset();
+                }}
+              >
+                <option value="">Sin asignar</option>
+                {tracks.map((item) => (
+                  <option key={item.code} value={item.code}>{item.name}</option>
+                ))}
+              </select>
+            </Field>
+            {needsProgram && (
+              <Field
+                label={selectedTrack?.option_label ?? "Opción"}
+                htmlFor={ids.program}
+                error={missingProgram && dirty ? `Seleccione ${selectedTrack?.option_label?.toLowerCase() ?? "una opción"}.` : undefined}
+              >
+                <select
+                  id={ids.program}
+                  className={inputClass}
+                  value={program}
+                  aria-invalid={missingProgram && dirty ? true : undefined}
+                  onChange={(event) => {
+                    setProgram(event.target.value);
+                    save.reset();
+                  }}
+                >
+                  <option value="">Seleccione…</option>
+                  {programs.map((item) => (
+                    <option key={item.code} value={item.code}>{item.name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <div className="col-span-full flex flex-wrap items-center justify-end gap-2">
+              {save.isSuccess && !dirty && (
+                <span role="status" className="mr-auto text-sm font-medium text-emerald-700">Cambios guardados.</span>
+              )}
+              {dirty && (
+                <button
+                  type="button"
+                  className={secondaryBtn}
+                  onClick={() => {
+                    setTrack(student.track_code ?? "");
+                    setProgram(student.program_code ?? "");
+                  }}
+                >
+                  Descartar cambios
+                </button>
+              )}
+              <button type="submit" disabled={!dirty || missingProgram || save.isPending} className={primaryBtn}>
+                {save.isPending ? "Guardando…" : "Guardar bachillerato"}
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+      {save.isError && <div className="mt-3"><ErrorState error={save.error} /></div>}
+    </Card>
   );
 }
 

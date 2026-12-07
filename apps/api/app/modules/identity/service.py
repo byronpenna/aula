@@ -487,6 +487,21 @@ def update_student_profile(
 ) -> StudentProfile:
     profile = _require_student_profile(db, current, student_id)
     data = payload.model_dump(exclude_unset=True)
+    if "track_code" in data or "program_code" in data:
+        # Import local: admissions.catalog importa este módulo (auditoría).
+        from app.modules.admissions import catalog as admission_catalog
+
+        track = data.get("track_code", profile.track_code)
+        program = data.get("program_code", profile.program_code)
+        admission_catalog.validate_student_choice(
+            db,
+            current.school_id,
+            track,
+            program,
+            previous_track=profile.track_code,
+            previous_program=profile.program_code,
+        )
+        data["track_code"], data["program_code"] = track, program
     if "user_id" in data and data["user_id"] is not None and data["user_id"] != profile.user_id:
         _require_unlinked_user(db, current, data["user_id"], exclude_profile_id=profile.id)
     for field, value in data.items():

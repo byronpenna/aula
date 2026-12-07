@@ -121,3 +121,16 @@ class AdmissionApplication(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base)
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_notes: Mapped[str | None] = mapped_column(nullable=True)
+    # Alumno (Administración > Alumnos) que se creó o vinculó al aprobar la ficha.
+    student_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("student_profiles.id", name="fk_admission_applications_student"),
+        nullable=True,
+        index=True,
+    )
+    # Tutor (Administración > Tutores) del representante de la sección 06.
+    guardian_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("guardian_profiles.id", name="fk_admission_applications_guardian"),
+        nullable=True,
+    )

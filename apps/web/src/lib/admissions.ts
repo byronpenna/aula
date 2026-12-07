@@ -376,10 +376,52 @@ export interface AdmissionSummary {
   reviewed_at: string | null;
 }
 
+export interface RecordStudent {
+  id: string;
+  created: boolean;
+  student_number: string;
+  full_name: string;
+  birth_date: string | null;
+  track_name: string | null;
+  option_label: string | null;
+  program_name: string | null;
+}
+
+export interface RecordGuardian {
+  id: string;
+  created: boolean;
+  full_name: string;
+  phone: string | null;
+  national_id: string | null;
+  email: string | null;
+  relationship: string | null;
+}
+
+/** Vista previa de lo que hará la aprobación (no escribe nada). */
+export interface ApprovalPreview {
+  student: Omit<RecordStudent, "id" | "created"> & { action: "create" | "link"; id: string | null };
+  guardian:
+    | (Omit<RecordGuardian, "id" | "created" | "relationship"> & {
+        action: "create" | "reuse";
+        id: string | null;
+        relationship: string;
+        fills: string[];
+        link_exists: boolean;
+      })
+    | null;
+  blocking_error: string | null;
+}
+
 export interface AdmissionDetail extends AdmissionSummary {
   form: Record<string, unknown>;
   school_use: Record<string, unknown>;
   link_label: string | null;
+  /** Alumno de Administración > Alumnos creado o vinculado al aprobar. */
+  student_profile_id: string | null;
+  /** Tutor (representante de la sección 06) creado o vinculado al aprobar. */
+  guardian_profile_id: string | null;
+  /** Registros que dejó la aprobación; null mientras no está aprobada. */
+  records: { student: RecordStudent | null; guardian: RecordGuardian | null } | null;
   created_by_name: string | null;
   reviewed_by_name: string | null;
   review_notes: string | null;
@@ -467,6 +509,13 @@ export const admissionsApi = {
       school_use: schoolUseToPayload(schoolUse),
       notes: notes.trim() || null,
     })).data,
+  approvalPreview: async (id: string, form: AdmissionForm, schoolUse: SchoolUse) =>
+    (await apiClient.post<ApprovalPreview>(`/admissions/applications/${id}/approval-preview`, {
+      form: toPayload(form),
+      school_use: schoolUseToPayload(schoolUse),
+    })).data,
+  addStudent: async (id: string) =>
+    (await apiClient.post<AdmissionDetail>(`/admissions/applications/${id}/student`)).data,
   reject: async (id: string, notes: string) =>
     (await apiClient.post<AdmissionDetail>(`/admissions/applications/${id}/reject`, { notes })).data,
   links: async () => (await apiClient.get<AdmissionLink[]>("/admissions/links")).data,

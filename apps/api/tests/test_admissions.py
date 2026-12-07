@@ -339,3 +339,367 @@ def test_catalog_is_per_school(db_session, client, unique_suffix):
         json={"name": "Ajeno"},
     )
     assert resp.status_code == 404
+
+
+# ---- Matrícula → Alumnos ----
+
+
+def _students(client, headers) -> list[dict]:
+    resp = client.get("/api/v1/students", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _technical_form(first_names="Luis Alberto", birth_date="2010-02-01") -> dict:
+    form = _form(academic={"grade": "first", "track": "technical", "program": "technical_health"})
+    form["student"] = {**form["student"], "first_names": first_names, "birth_date": birth_date}
+    return form
+
+
+def test_approving_public_admission_creates_student_with_specialty(
+    db_session, client, unique_suffix
+):
+    _, _, headers = _setup(db_session, unique_suffix)
+    token = client.post(
+        "/api/v1/admissions/links", headers=headers, json={"label": "L", "school_year": 2027}
+    ).json()["token"]
+    client.post(f"/public/admissions/{token}", json=_technical_form())
+    app_id = client.get("/api/v1/admissions/applications", headers=headers).json()[0]["id"]
+
+    # Pendiente: todavía no es alumno.
+    assert _students(client, headers) == []
+
+    approved = client.post(
+        f"/api/v1/admissions/applications/{app_id}/approve", headers=headers, json={}
+    )
+    assert approved.status_code == 200, approved.text
+    student_id = approved.json()["student_profile_id"]
+    assert student_id
+
+    [student] = _students(client, headers)
+    assert student["id"] == student_id
+    assert student["student_number"] == "2027-0001"
+    assert student["first_name"] == "Luis Alberto"
+    assert student["birth_date"] == "2010-02-01"
+    assert student["track_name"] == "Bachillerato Técnico Vocacional"
+    assert student["option_label"] == "Especialidad"
+    assert student["program_name"] == "Salud y Bienestar Social"
+
+    # Corregir la especialidad en la ficha aprobada corrige al alumno.
+    corrected = _technical_form()
+    corrected["academic"]["program"] = "technical_autotronics"
+    client.put(f"/api/v1/admissions/applications/{app_id}", headers=headers, json={"form": corrected})
+    assert _students(client, headers)[0]["program_code"] == "technical_autotronics"
+
+
+def test_internal_admission_uses_file_number_and_links_returning_student(
+    db_session, client, unique_suffix
+):
+    _, _, headers = _setup(db_session, unique_suffix)
+    created = client.post(
+        "/api/v1/admissions/applications",
+        headers=headers,
+        json={"school_year": 2027, "form": _form(), "school_use": {"file_number": "EXP-77"}},
+    ).json()
+    [student] = _students(client, headers)
+    assert created["student_profile_id"] == student["id"]
+    assert student["student_number"] == "EXP-77"
+    assert student["program_name"] == "Desarrollo de Software"
+
+    # Misma alumna al año siguiente (antiguo ingreso), sin expediente anotado y con
+    # los nombres escritos sin tildes: se vincula, no se duplica.
+    again = _form(entry_type="returning")
+    again["student"] = {**again["student"], "first_names": "ana sofia"}
+    again["academic"] = {"grade": "second", "track": "general", "program": None}
+    second = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2028, "form": again},
+    ).json()
+    students = _students(client, headers)
+    assert len(students) == 1
+    assert second["student_profile_id"] == student["id"]
+    assert students[0]["track_name"] == "Bachillerato General"
+    assert students[0]["program_name"] is None
+
+
+def test_file_number_of_another_student_blocks_approval(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    client.post(
+        "/api/v1/admissions/applications",
+        headers=headers,
+        json={"school_year": 2027, "form": _form(), "school_use": {"file_number": "EXP-1"}},
+    )
+    token = client.post(
+        "/api/v1/admissions/links", headers=headers, json={"label": "L", "school_year": 2027}
+    ).json()["token"]
+    client.post(f"/public/admissions/{token}", json=_technical_form())
+    pending = client.get(
+        "/api/v1/admissions/applications", headers=headers, params={"status": "pending_review"}
+    ).json()[0]["id"]
+
+    clash = client.post(
+        f"/api/v1/admissions/applications/{pending}/approve",
+        headers=headers,
+        json={"school_use": {"file_number": "EXP-1"}},
+    )
+    assert clash.status_code == 409
+    assert "EXP-1" in clash.json()["error"]["message"]
+    detail = client.get(f"/api/v1/admissions/applications/{pending}", headers=headers).json()
+    assert detail["status"] == "pending_review"
+    assert len(_students(client, headers)) == 1
+
+    ok = client.post(
+        f"/api/v1/admissions/applications/{pending}/approve",
+        headers=headers,
+        json={"school_use": {"file_number": "EXP-2"}},
+    )
+    assert ok.status_code == 200, ok.text
+    assert len(_students(client, headers)) == 2
+
+
+def test_add_student_for_application_approved_before(db_session, client, unique_suffix):
+    from app.modules.admissions.models import AdmissionApplication
+
+    _, _, headers = _setup(db_session, unique_suffix)
+    created = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _form()},
+    ).json()
+    # Simula una ficha aprobada antes de este cambio: sin alumno vinculado.
+    application = db_session.get(AdmissionApplication, created["id"])
+    application.student_profile_id = None
+    db_session.commit()
+
+    added = client.post(
+        f"/api/v1/admissions/applications/{created['id']}/student", headers=headers
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["student_profile_id"] == created["student_profile_id"]
+    repeat = client.post(
+        f"/api/v1/admissions/applications/{created['id']}/student", headers=headers
+    )
+    assert repeat.status_code == 409
+
+
+def test_student_specialty_is_editable_and_validated(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    student = client.post(
+        "/api/v1/students", headers=headers,
+        json={"student_number": "A-1", "first_name": "Pedro"},
+    ).json()
+    url = f"/api/v1/students/{student['id']}"
+
+    missing = client.patch(url, headers=headers, json={"track_code": "technical"})
+    assert missing.status_code == 422
+    wrong = client.patch(
+        url, headers=headers,
+        json={"track_code": "technical", "program_code": "general_software"},
+    )
+    assert wrong.status_code == 422
+
+    ok = client.patch(
+        url, headers=headers,
+        json={"track_code": "technical", "program_code": "technical_management"},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["program_name"] == "Gestión Organizacional"
+
+    cleared = client.patch(url, headers=headers, json={"track_code": None, "program_code": None})
+    assert cleared.json()["track_code"] is None
+    # El catálogo también se puede leer con enrollment:manage (pantalla de Alumnos).
+    assert client.get("/api/v1/admissions/catalog", headers=headers).status_code == 200
+
+
+# ---- Matrícula → Tutores ----
+
+
+def _guardians(client, headers) -> list[dict]:
+    resp = client.get("/api/v1/guardians", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _with_guardian(form: dict, **guardian) -> dict:
+    form["guardian"] = {**form["guardian"], **guardian}
+    return form
+
+
+def test_approval_creates_guardian_and_links_it(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    form = _form()
+    form["family"]["mother"] = {
+        "full_name": "Rosa López", "workplace": "Alcaldía de Apopa", "occupation": "Contadora",
+    }
+    form = _with_guardian(form, dui="01234567-8", email="rosa@example.com", address="Apopa")
+    created = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": form},
+    ).json()
+    assert created["guardian_profile_id"]
+
+    [guardian] = _guardians(client, headers)
+    assert guardian["id"] == created["guardian_profile_id"]
+    assert guardian["full_name"] == "Rosa López"
+    assert guardian["phone"] == "7777-0000"
+    assert guardian["national_id"] == "01234567-8"
+    assert guardian["email"] == "rosa@example.com"
+    assert guardian["profession"] == "Contadora"
+    assert guardian["workplace"] == "Alcaldía de Apopa"
+
+    links = client.get(
+        f"/api/v1/students/{created['student_profile_id']}/guardians", headers=headers
+    ).json()
+    assert [(link["guardian_id"], link["relationship_label"]) for link in links] == [
+        (guardian["id"], "madre")
+    ]
+
+
+def test_siblings_share_guardian_but_other_dui_is_another_person(
+    db_session, client, unique_suffix
+):
+    _, _, headers = _setup(db_session, unique_suffix)
+
+    def enroll(first_names, birth_date, **guardian):
+        form = _with_guardian(_technical_form(first_names, birth_date), **guardian)
+        return client.post(
+            "/api/v1/admissions/applications", headers=headers,
+            json={"school_year": 2027, "form": form},
+        ).json()
+
+    first = enroll("Luis", "2010-01-01", dui="01234567-8")
+    # Hermano: mismo DUI escrito distinto → mismo tutor, vinculado a ambos.
+    sibling = enroll("Marta", "2011-05-05", dui="012345678", phone="7000-1111")
+    assert sibling["guardian_profile_id"] == first["guardian_profile_id"]
+    # Mismo nombre y celular pero otro DUI → otra persona.
+    other = enroll("Pablo", "2012-03-03", dui="99999999-9")
+    assert other["guardian_profile_id"] != first["guardian_profile_id"]
+
+    guardians = {g["id"]: g for g in _guardians(client, headers)}
+    assert len(guardians) == 2
+    shared = guardians[first["guardian_profile_id"]]
+    assert {s["id"] for s in shared["students"]} == {
+        first["student_profile_id"], sibling["student_profile_id"],
+    }
+    # El celular ya registrado no se pisa con el de la segunda ficha.
+    assert shared["phone"] == "7777-0000"
+
+
+def test_add_student_completes_missing_guardian(db_session, client, unique_suffix):
+    from app.modules.admissions.models import AdmissionApplication
+
+    _, _, headers = _setup(db_session, unique_suffix)
+    created = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _form()},
+    ).json()
+    # Ficha aprobada con alumno pero sin tutor (aprobada antes de este cambio).
+    application = db_session.get(AdmissionApplication, created["id"])
+    application.guardian_profile_id = None
+    db_session.commit()
+    client.patch(
+        f"/api/v1/students/{created['student_profile_id']}", headers=headers,
+        json={"track_code": "general", "program_code": None},
+    )
+
+    added = client.post(f"/api/v1/admissions/applications/{created['id']}/student", headers=headers)
+    assert added.status_code == 200, added.text
+    assert added.json()["guardian_profile_id"] == created["guardian_profile_id"]
+    # El alumno ya existía: su bachillerato editado en Alumnos no se toca.
+    assert _students(client, headers)[0]["track_code"] == "general"
+    links = client.get(
+        f"/api/v1/students/{created['student_profile_id']}/guardians", headers=headers
+    ).json()
+    assert len(links) == 1
+
+
+# ---- Vista previa de aprobación y registros creados ----
+
+
+def _pending_public(client, headers, form) -> str:
+    token = client.post(
+        "/api/v1/admissions/links", headers=headers, json={"label": "L", "school_year": 2027}
+    ).json()["token"]
+    client.post(f"/public/admissions/{token}", json=form)
+    return client.get(
+        "/api/v1/admissions/applications", headers=headers, params={"status": "pending_review"}
+    ).json()[0]["id"]
+
+
+def test_preview_shows_new_records_and_writes_nothing(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    app_id = _pending_public(client, headers, _technical_form())
+    url = f"/api/v1/admissions/applications/{app_id}/approval-preview"
+
+    preview = client.post(url, headers=headers, json={})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["blocking_error"] is None
+    assert body["student"]["action"] == "create"
+    assert body["student"]["student_number"] == "2027-0001"
+    assert body["student"]["program_name"] == "Salud y Bienestar Social"
+    assert body["student"]["option_label"] == "Especialidad"
+    assert body["guardian"]["action"] == "create"
+    assert body["guardian"]["relationship"] == "madre"
+
+    # Refleja lo que hay en pantalla aunque no esté guardado.
+    edited = _technical_form()
+    edited["academic"]["program"] = "technical_autotronics"
+    unsaved = client.post(
+        url, headers=headers,
+        json={"form": edited, "school_use": {"file_number": "EXP-9"}},
+    ).json()
+    assert unsaved["student"]["program_name"] == "Autotrónica"
+    assert unsaved["student"]["student_number"] == "EXP-9"
+
+    assert _students(client, headers) == []
+    assert _guardians(client, headers) == []
+
+
+def test_preview_reuses_existing_records_and_reports_clash(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    # Hermana ya matriculada: misma madre, registrada sin correo.
+    client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _with_guardian(_form(), dui="01234567-8"),
+              "school_use": {"file_number": "EXP-1"}},
+    )
+    sibling = _with_guardian(
+        _technical_form("Marta", "2012-06-06"), dui="012345678", email="rosa@example.com"
+    )
+    app_id = _pending_public(client, headers, sibling)
+    url = f"/api/v1/admissions/applications/{app_id}/approval-preview"
+
+    body = client.post(url, headers=headers, json={}).json()
+    assert body["student"]["action"] == "create"
+    assert body["guardian"]["action"] == "reuse"
+    assert body["guardian"]["fills"] == ["correo"]
+    assert body["guardian"]["link_exists"] is False
+
+    clash = client.post(url, headers=headers, json={"school_use": {"file_number": "EXP-1"}}).json()
+    assert "EXP-1" in clash["blocking_error"]
+
+
+def test_records_show_what_approval_created_or_linked(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    first = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _form()},
+    ).json()
+    records = first["records"]
+    assert records["student"]["created"] is True
+    assert records["student"]["program_name"] == "Desarrollo de Software"
+    assert records["guardian"]["created"] is True
+    assert records["guardian"]["relationship"] == "madre"
+
+    # La misma alumna en una segunda ficha: los registros ya existían.
+    second = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2028, "form": _form(entry_type="returning")},
+    ).json()
+    assert second["records"]["student"]["id"] == records["student"]["id"]
+    assert second["records"]["student"]["created"] is False
+    assert second["records"]["guardian"]["created"] is False
+
+    pending = _pending_public(client, headers, _technical_form())
+    detail = client.get(f"/api/v1/admissions/applications/{pending}", headers=headers).json()
+    assert detail["records"] is None

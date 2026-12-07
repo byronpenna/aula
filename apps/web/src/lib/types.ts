@@ -347,6 +347,13 @@ export interface StudentProfile {
   birth_date: string | null;
   photo_file_id: string | null;
   user_id: string | null;
+  /** Bachillerato que cursa (catálogo de matrícula). `option_label` es cómo se
+   * llama la opción ("Diplomado", "Especialidad"), null si el tipo no tiene. */
+  track_code: string | null;
+  track_name: string | null;
+  program_code: string | null;
+  program_name: string | null;
+  option_label: string | null;
 }
 
 // Respuesta de `POST /students/{id}/create-login`: crea la cuenta y devuelve el

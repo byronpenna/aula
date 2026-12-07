@@ -298,6 +298,69 @@ class AdmissionApprove(BaseModel):
     notes: Annotated[str, Field(max_length=2000)] | None = None
 
 
+class AdmissionPreview(BaseModel):
+    """Lo que el revisor tiene en pantalla, aunque no lo haya guardado."""
+
+    form: AdmissionForm | None = None
+    school_use: SchoolUseData | None = None
+
+
+class PreviewStudent(BaseModel):
+    action: Literal["create", "link"]
+    id: uuid.UUID | None
+    student_number: str
+    full_name: str
+    birth_date: date | None
+    track_name: str | None
+    option_label: str | None
+    program_name: str | None
+
+
+class PreviewGuardian(BaseModel):
+    action: Literal["create", "reuse"]
+    id: uuid.UUID | None
+    full_name: str
+    phone: str | None
+    national_id: str | None
+    email: str | None
+    relationship: str
+    # Datos que se completarán en un tutor existente (solo los que tenía vacíos).
+    fills: list[str]
+    link_exists: bool
+
+
+class AdmissionPreviewOut(BaseModel):
+    student: PreviewStudent
+    guardian: PreviewGuardian | None
+    blocking_error: str | None
+
+
+class RecordStudent(BaseModel):
+    id: uuid.UUID
+    created: bool
+    student_number: str
+    full_name: str
+    birth_date: date | None
+    track_name: str | None
+    option_label: str | None
+    program_name: str | None
+
+
+class RecordGuardian(BaseModel):
+    id: uuid.UUID
+    created: bool
+    full_name: str
+    phone: str | None
+    national_id: str | None
+    email: str | None
+    relationship: str | None
+
+
+class AdmissionRecords(BaseModel):
+    student: RecordStudent | None
+    guardian: RecordGuardian | None
+
+
 class AdmissionReject(BaseModel):
     notes: Annotated[str, Field(min_length=1, max_length=2000)]
 
@@ -329,3 +392,6 @@ class AdmissionOut(AdmissionSummaryOut):
     created_by_name: str | None = None
     reviewed_by_name: str | None = None
     review_notes: str | None
+    student_profile_id: uuid.UUID | None = None
+    guardian_profile_id: uuid.UUID | None = None
+    records: AdmissionRecords | None = None
