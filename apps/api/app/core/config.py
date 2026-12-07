@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_secret_arn: str | None = None
     report_assistant_model: str = "claude-opus-5-5"
+    # Lectura de fichas escaneadas (admissions/ocr.py); usa la misma llave.
+    admission_ocr_model: str = "claude-opus-5-5"
 
     # :5173 es apps/web (Vite) en dev; :3000 es apps/public_web (Next.js) en dev,
     # cuyo área admin llama a esta API (sección 7).

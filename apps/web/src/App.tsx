@@ -36,6 +36,7 @@ import { ConsolidatedReportsPage } from "./routes/ConsolidatedReportsPage";
 import { AccountingPage } from "./routes/AccountingPage";
 import { AdmissionsAdminPage } from "./routes/AdmissionsAdminPage";
 import { AdmissionDetailPage, AdmissionNewPage } from "./routes/AdmissionEditorPages";
+import { AdmissionScanPage } from "./routes/AdmissionScanPage";
 import { PublicAdmissionPage } from "./routes/PublicAdmissionPage";
 
 // Carga perezosa a propósito: arrastra pdfjs-dist y epubjs (~800kB juntos), que
@@ -98,6 +99,7 @@ function App() {
                 <Route path="/admin/students" element={<StudentsAdminPage />} />
                 <Route path="/admin/matricula" element={<AdmissionsAdminPage />} />
                 <Route path="/admin/matricula/nueva" element={<AdmissionNewPage />} />
+                <Route path="/admin/matricula/escanear" element={<AdmissionScanPage />} />
                 <Route path="/admin/matricula/:admissionId" element={<AdmissionDetailPage />} />
                 <Route path="/admin/guardians" element={<GuardiansAdminPage />} />
                 <Route path="/admin/conduct" element={<ConductAdminPage />} />

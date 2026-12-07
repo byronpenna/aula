@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { AdmissionCatalogPanel } from "../components/AdmissionCatalogPanel";
+import { AdmissionImportPanel } from "../components/AdmissionImportPanel";
 import { useEnrollmentOptions } from "../components/AdmissionEnrollment";
 import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
 import { CopyButton } from "../components/CopyButton";
@@ -27,7 +28,8 @@ const dateFormat = new Intl.DateTimeFormat("es-SV", { dateStyle: "medium" });
 export function AdmissionsAdminPage() {
   const [params, setParams] = useSearchParams();
   const view = params.get("vista");
-  const tab = view === "enlaces" ? "links" : view === "bachilleratos" ? "catalog" : "applications";
+  const tab = view === "enlaces" ? "links" : view === "bachilleratos" ? "catalog"
+    : view === "carga-masiva" ? "import" : "applications";
 
   return (
     <div className="space-y-5">
@@ -40,16 +42,23 @@ export function AdmissionsAdminPage() {
             desde casa. Lo que envían las familias queda pendiente hasta que alguien lo revise y apruebe.
           </p>
         </div>
-        <Link to="/admin/matricula/nueva"
-          className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">
-          Nueva matrícula
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/matricula/escanear"
+            className="focus-ring inline-flex min-h-11 items-center rounded-lg border border-brand-300 bg-white px-4 text-sm font-semibold text-brand-800 hover:bg-brand-50">
+            Escanear ficha
+          </Link>
+          <Link to="/admin/matricula/nueva"
+            className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">
+            Nueva matrícula
+          </Link>
+        </div>
       </header>
 
-      <div role="tablist" aria-label="Vistas de matrícula" className="flex gap-1 border-b border-brand-100">
+      <div role="tablist" aria-label="Vistas de matrícula" className="flex gap-1 overflow-x-auto border-b border-brand-100">
         {([
           ["applications", "Solicitudes", {}],
           ["links", "Enlaces para familias", { vista: "enlaces" }],
+          ["import", "Carga masiva (CSV)", { vista: "carga-masiva" }],
           ["catalog", "Bachilleratos", { vista: "bachilleratos" }],
         ] as const).map(([key, label, search]) => (
           <button key={key} role="tab" type="button" aria-selected={tab === key}
@@ -65,6 +74,7 @@ export function AdmissionsAdminPage() {
       {tab === "applications" && <ApplicationsList />}
       {tab === "links" && <LinksPanel />}
       {tab === "catalog" && <AdmissionCatalogPanel />}
+      {tab === "import" && <AdmissionImportPanel />}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { EnrollmentPaymentFields, useEnrollmentOptions } from "../components/AdmissionEnrollment";
-import { AdmissionFormFields, FormSection, SchoolUseFields } from "../components/AdmissionFormFields";
+import { AdmissionFormFields, FormSection, SchoolUseFields, type ReviewFlags } from "../components/AdmissionFormFields";
+import { ScannedPagesPanel } from "../components/ScannedPagesPanel";
+import type { ScanDraft } from "../lib/admissionOcr";
 import { AdmissionRecordsPanel, ApprovalPreviewPanel } from "../components/AdmissionRecords";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, LoadingState } from "../components/States";
@@ -43,12 +45,23 @@ function focusFirstError() {
 export function AdmissionNewPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
+  // Ficha escaneada (ver AdmissionScanPage): precarga el formulario.
+  const scan = (useLocation().state as { scan?: ScanDraft } | null)?.scan;
   const [schoolYear, setSchoolYear] = useState(String(defaultSchoolYear()));
-  const [form, setForm] = useState<AdmissionForm>(emptyForm);
-  const [schoolUse, setSchoolUse] = useState<SchoolUse>(() => ({
-    ...emptySchoolUse(),
-    enrollment_date: new Date().toLocaleDateString("en-CA"),
-  }));
+  const [form, setForm] = useState<AdmissionForm>(() => (scan ? formFromServer(scan.form) : emptyForm()));
+  const [schoolUse, setSchoolUse] = useState<SchoolUse>(() => {
+    const base = scan ? schoolUseFromServer(scan.school_use) : emptySchoolUse();
+    return { ...base, enrollment_date: base.enrollment_date || new Date().toLocaleDateString("en-CA") };
+  });
+  const [flagged, setFlagged] = useState<ReadonlySet<string>>(() => new Set(scan?.uncertain ?? []));
+  const review: ReviewFlags = {
+    flagged,
+    onReviewed: (path) => setFlagged((current) => {
+      const next = new Set(current);
+      next.delete(path);
+      return next;
+    }),
+  };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [enrollment, setEnrollment] = useState<EnrollmentDraft>(emptyEnrollment);
   const [enrollmentErrors, setEnrollmentErrors] = useState<Record<string, string>>({});
@@ -86,6 +99,11 @@ export function AdmissionNewPage() {
           <p className="mt-1 text-sm text-slate-700">
             Ficha llenada en el colegio: queda aprobada al guardarla, con usted como responsable de la revisión.
           </p>
+          {!scan && (
+            <Link to="/admin/matricula/escanear" className="mt-1 inline-block text-sm font-medium text-brand-700 underline">
+              ¿Tiene la ficha en papel? Escanéela para llenar el formulario
+            </Link>
+          )}
         </div>
         <label className="text-sm font-medium text-slate-800">
           Año lectivo
@@ -99,13 +117,29 @@ export function AdmissionNewPage() {
         </label>
       </header>
 
-      {catalog.isLoading && <LoadingState />}
-      {catalog.error && <ErrorState error={catalog.error} />}
-      {catalog.data && (
-        <AdmissionFormFields value={form} onChange={setForm} catalog={catalog.data} errors={errors}
-          disabled={save.isPending} />
+      {scan && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Datos leídos de la ficha escaneada ({scan.fields_read} datos)</p>
+          <p className="mt-1">
+            Compare cada sección con la imagen y corrija lo que haga falta antes de guardar.
+            {flagged.size > 0
+              ? ` Quedan ${flagged.size} dato(s) con lectura dudosa, resaltados en amarillo.`
+              : " No quedan datos marcados como dudosos."}
+          </p>
+        </div>
       )}
-      <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} />
+      <div className={scan ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]" : ""}>
+        <div className="min-w-0 space-y-5">
+          {catalog.isLoading && <LoadingState />}
+          {catalog.error && <ErrorState error={catalog.error} />}
+          {catalog.data && (
+            <AdmissionFormFields value={form} onChange={setForm} catalog={catalog.data} errors={errors}
+              disabled={save.isPending} review={review} />
+          )}
+          <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} review={review} />
+        </div>
+        {scan && <ScannedPagesPanel pages={scan.pages} />}
+      </div>
       <FormSection number="" title="Inscripción y pago de la matrícula"
         description="Obligatorio: al guardar, el estudiante queda inscrito en la sección, con el plan de pagos asignado y la matrícula cobrada en Contabilidad.">
         <div className="sm:col-span-2 lg:col-span-3">

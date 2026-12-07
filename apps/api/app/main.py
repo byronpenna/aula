@@ -8,6 +8,8 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, install_request_logging
 from app.modules.academics.bulk_enrollment import router as enrollment_batch_router
 from app.modules.academics.router import router as academics_router
+from app.modules.admissions.bulk import router as admissions_batch_router
+from app.modules.admissions.ocr import router as admissions_ocr_router
 from app.modules.admissions.router import public_router as admissions_public_router
 from app.modules.admissions.router import router as admissions_router
 from app.modules.attendance.router import router as attendance_router
@@ -56,6 +58,8 @@ api_v1 = "/api/v1"
 app.include_router(identity_router, prefix=api_v1)
 app.include_router(academics_router, prefix=api_v1)
 app.include_router(admissions_router, prefix=api_v1)
+app.include_router(admissions_batch_router, prefix=api_v1)
+app.include_router(admissions_ocr_router, prefix=api_v1)
 app.include_router(attendance_router, prefix=api_v1)
 app.include_router(conduct_router, prefix=api_v1)
 app.include_router(enrollment_batch_router, prefix=api_v1)

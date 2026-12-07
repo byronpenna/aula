@@ -52,6 +52,41 @@ interface FieldCtx<T> {
   set: (path: string, value: unknown) => void;
   errors: Errors;
   disabled?: boolean;
+  /** Campos leídos de una ficha escaneada con lectura dudosa: se resaltan hasta
+   * que alguien los edita. Rutas completas ("student.nie", "school_use.shift"). */
+  flagged?: ReadonlySet<string>;
+  prefix?: string;
+  markReviewed?: (path: string) => void;
+}
+
+/** Campos con lectura dudosa del OCR. */
+export interface ReviewFlags {
+  flagged: ReadonlySet<string>;
+  onReviewed: (path: string) => void;
+}
+
+const FLAG_NOTE = "Lectura dudosa: compárelo con la ficha escaneada.";
+
+function isFlagged<T>(ctx: FieldCtx<T>, path: string) {
+  return !ctx.errors[path] && Boolean(ctx.flagged?.has(`${ctx.prefix ?? ""}${path}`));
+}
+
+function makeCtx<T>(value: T, onChange: (next: T) => void, errors: Errors, disabled: boolean | undefined,
+  review: ReviewFlags | undefined, prefix = ""): FieldCtx<T> {
+  return {
+    value,
+    errors,
+    disabled,
+    flagged: review?.flagged,
+    prefix,
+    markReviewed: (path) => {
+      if (review?.flagged.has(`${prefix}${path}`)) review.onReviewed(`${prefix}${path}`);
+    },
+    set: (path, next) => {
+      onChange(setIn(value, path, next));
+      if (review?.flagged.has(`${prefix}${path}`)) review.onReviewed(`${prefix}${path}`);
+    },
+  };
 }
 
 function TextField<T>({ ctx, path, label, type = "text", required, wide, hint, autoComplete, inputMode }: {
@@ -67,6 +102,8 @@ function TextField<T>({ ctx, path, label, type = "text", required, wide, hint, a
 }) {
   const id = useId();
   const error = ctx.errors[path];
+  const flagged = isFlagged(ctx, path);
+  const note = flagged ? FLAG_NOTE : hint;
   return (
     <div className={wide === "full" ? "sm:col-span-2 lg:col-span-3" : wide ? "sm:col-span-2" : ""}>
       <label htmlFor={id} className="text-sm font-medium text-slate-800">
@@ -76,18 +113,20 @@ function TextField<T>({ ctx, path, label, type = "text", required, wide, hint, a
       <input
         id={id}
         type={type}
-        className={inputClass}
+        className={`${inputClass} ${flagged ? "border-amber-500! bg-amber-50!" : ""}`}
         value={getIn(ctx.value, path) ?? ""}
         onChange={(event) => ctx.set(path, event.target.value)}
         disabled={ctx.disabled}
         required={required}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        aria-describedby={error ? `${id}-error` : note ? `${id}-hint` : undefined}
         autoComplete={autoComplete ?? "off"}
         inputMode={inputMode}
         maxLength={type === "date" ? undefined : 300}
       />
-      {hint && !error && <p id={`${id}-hint`} className="mt-1 text-xs text-slate-600">{hint}</p>}
+      {note && !error && (
+        <p id={`${id}-hint`} className={`mt-1 text-xs ${flagged ? "font-medium text-amber-800" : "text-slate-600"}`}>{note}</p>
+      )}
       {error && <p id={`${id}-error`} className="mt-1 text-xs font-medium text-red-700">{error}</p>}
     </div>
   );
@@ -95,14 +134,16 @@ function TextField<T>({ ctx, path, label, type = "text", required, wide, hint, a
 
 function TextArea<T>({ ctx, path, label }: { ctx: FieldCtx<T>; path: string; label: string }) {
   const id = useId();
+  const flagged = isFlagged(ctx, path);
   return (
     <div className="sm:col-span-2 lg:col-span-3">
       <label htmlFor={id} className="text-sm font-medium text-slate-800">{label}</label>
+      {flagged && <p className="text-xs font-medium text-amber-800">{FLAG_NOTE}</p>}
       <textarea
         id={id}
         rows={2}
         maxLength={2000}
-        className={inputClass}
+        className={`${inputClass} ${flagged ? "border-amber-500! bg-amber-50!" : ""}`}
         value={getIn(ctx.value, path) ?? ""}
         onChange={(event) => ctx.set(path, event.target.value)}
         disabled={ctx.disabled}
@@ -152,6 +193,7 @@ function Choice<T>({ ctx, path, legend, options, required, wide }: {
         })}
       </div>
       {error && <p className="mt-1 text-xs font-medium text-red-700">{error}</p>}
+      {isFlagged(ctx, path) && <p className="mt-1 text-xs font-medium text-amber-800">{FLAG_NOTE}</p>}
     </fieldset>
   );
 }
@@ -182,6 +224,7 @@ function AcademicChoice({ ctx, catalog, onChange }: {
   function chooseTrack(code: string) {
     if (code === selectedTrack) return;
     onChange({ ...value, academic: { ...value.academic, track: code, program: "" } });
+    ctx.markReviewed?.("academic.track");
   }
 
   return (
@@ -211,6 +254,7 @@ function AcademicChoice({ ctx, catalog, onChange }: {
         {errors["academic.track"] && (
           <p className="mt-1 text-xs font-medium text-red-700">{errors["academic.track"]}</p>
         )}
+        {isFlagged(ctx, "academic.track") && <p className="mt-1 text-xs font-medium text-amber-800">{FLAG_NOTE}</p>}
       </fieldset>
 
       {track?.option_label && (
@@ -235,6 +279,9 @@ function AcademicChoice({ ctx, catalog, onChange }: {
           {errors["academic.program"] && (
             <p className="mt-1 text-xs font-medium text-red-700">{errors["academic.program"]}</p>
           )}
+          {isFlagged(ctx, "academic.program") && (
+            <p className="mt-1 text-xs font-medium text-amber-800">{FLAG_NOTE}</p>
+          )}
         </fieldset>
       )}
     </>
@@ -258,7 +305,7 @@ function ParentFields({ ctx, who, title }: { ctx: FieldCtx<AdmissionForm>; who: 
   );
 }
 
-export function AdmissionFormFields({ value, onChange, catalog, errors = {}, disabled }: {
+export function AdmissionFormFields({ value, onChange, catalog, errors = {}, disabled, review }: {
   value: AdmissionForm;
   onChange: (next: AdmissionForm) => void;
   /** Bachilleratos del colegio: el público ya viene filtrado a lo activo; el
@@ -266,13 +313,9 @@ export function AdmissionFormFields({ value, onChange, catalog, errors = {}, dis
   catalog: CatalogTrack[];
   errors?: Errors;
   disabled?: boolean;
+  review?: ReviewFlags;
 }) {
-  const ctx: FieldCtx<AdmissionForm> = {
-    value,
-    errors,
-    disabled,
-    set: (path, next) => onChange(setIn(value, path, next)),
-  };
+  const ctx = makeCtx(value, onChange, errors, disabled, review);
 
   function copyParentToGuardian(who: "father" | "mother") {
     const parent = value.family[who];
@@ -428,17 +471,13 @@ export function AdmissionFormFields({ value, onChange, catalog, errors = {}, dis
   );
 }
 
-export function SchoolUseFields({ value, onChange, disabled }: {
+export function SchoolUseFields({ value, onChange, disabled, review }: {
   value: SchoolUse;
   onChange: (next: SchoolUse) => void;
   disabled?: boolean;
+  review?: ReviewFlags;
 }) {
-  const ctx: FieldCtx<SchoolUse> = {
-    value,
-    errors: {},
-    disabled,
-    set: (path, next) => onChange(setIn(value, path, next)),
-  };
+  const ctx = makeCtx(value, onChange, {}, disabled, review, "school_use.");
   return (
     <FormSection number="09" title="Uso exclusivo del colegio">
       <TextField ctx={ctx} path="enrollment_date" label="Fecha de matrícula" type="date" />
