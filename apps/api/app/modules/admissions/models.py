@@ -23,6 +23,43 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, SchoolScopedMixin, TimestampMixin, UUIDPKMixin
 
 
+class AdmissionTrack(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
+    """Tipo de bachillerato que ofrece el colegio ("Bachillerato General", "General
+    con Diplomado", "Técnico Vocacional"…). Configurable por colegio desde
+    Administración > Matrícula > Bachilleratos.
+
+    `option_label` dice si el tipo exige elegir una opción y cómo se llama
+    ("Diplomado", "Especialidad"); None = el tipo se elige solo, sin opciones.
+    `code` es estable (lo guardan las solicitudes); el nombre se puede corregir.
+    Nunca se borra: se desactiva para que las solicitudes viejas sigan mostrando
+    su nombre."""
+
+    __tablename__ = "admission_tracks"
+    __table_args__ = (UniqueConstraint("school_id", "code", name="uq_admission_tracks_code"),)
+
+    code: Mapped[str] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(nullable=False)
+    option_label: Mapped[str | None] = mapped_column(nullable=True)
+    sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
+    active: Mapped[bool] = mapped_column(nullable=False, default=True)
+
+
+class AdmissionProgram(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
+    """Opción dentro de un tipo de bachillerato: un diplomado o una especialidad
+    técnica. Mismas reglas que `AdmissionTrack`: código estable, se desactiva."""
+
+    __tablename__ = "admission_programs"
+    __table_args__ = (UniqueConstraint("school_id", "code", name="uq_admission_programs_code"),)
+
+    track_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("admission_tracks.id"), nullable=False, index=True
+    )
+    code: Mapped[str] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(nullable=False)
+    sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
+    active: Mapped[bool] = mapped_column(nullable=False, default=True)
+
+
 class AdmissionLink(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     """Enlace público de matrícula. El `token` es el único secreto: quien lo tiene
     puede enviar solicitudes (nunca leerlas). Se revoca, no se borra, para que las
@@ -65,7 +102,11 @@ class AdmissionApplication(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base)
     student_last_names: Mapped[str] = mapped_column(nullable=False)
     entry_type: Mapped[str] = mapped_column(nullable=False)
     grade: Mapped[str] = mapped_column(nullable=False)
-    program: Mapped[str] = mapped_column(nullable=False)
+    # Códigos de AdmissionTrack / AdmissionProgram (no FK: la ficha conserva lo que
+    # eligió la familia aunque la opción se desactive después). `program` es None
+    # cuando el tipo de bachillerato no tiene opciones.
+    track: Mapped[str] = mapped_column(nullable=False)
+    program: Mapped[str | None] = mapped_column(nullable=True)
     guardian_name: Mapped[str] = mapped_column(nullable=False)
     guardian_phone: Mapped[str] = mapped_column(nullable=False)
 

@@ -28,7 +28,7 @@ export function PublicAdmissionPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const found = validateForm(form);
+    const found = validateForm(form, link.data?.catalog);
     setErrors(found);
     if (Object.keys(found).length > 0) {
       requestAnimationFrame(() => {
@@ -86,14 +86,15 @@ export function PublicAdmissionPage() {
               <h1 className="font-display text-2xl font-bold text-brand-900">Solicitud de matrícula {link.data.school_year}</h1>
               <p className="mt-2">
                 Complete los datos del estudiante y de su familia. Los campos con <span className="text-red-700">*</span> son
-                obligatorios. Seleccione una sola opción académica.
+                obligatorios. Seleccione un solo tipo de bachillerato.
               </p>
               <p className="mt-2">
                 Al enviar, el colegio revisará la información antes de confirmar la matrícula.
               </p>
             </div>
 
-            <AdmissionFormFields value={form} onChange={setForm} errors={errors} disabled={submit.isPending} />
+            <AdmissionFormFields value={form} onChange={setForm} catalog={link.data.catalog} errors={errors}
+              disabled={submit.isPending} />
 
             {Object.keys(errors).length > 0 && (
               <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">

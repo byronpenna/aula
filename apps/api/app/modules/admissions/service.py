@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentMembership
 from app.core.errors import ConflictError, NotFoundError
+from app.modules.admissions import catalog
 from app.modules.admissions.models import AdmissionApplication, AdmissionLink
 from app.modules.admissions.schemas import (
     AdmissionApprove,
@@ -118,11 +119,16 @@ def _usable_link(db: Session, token: str) -> AdmissionLink:
 def get_public_link(db: Session, token: str) -> dict:
     link = _usable_link(db, token)
     school = db.get(School, link.school_id)
-    return {"school_name": school.name if school else "", "school_year": link.school_year}
+    return {
+        "school_name": school.name if school else "",
+        "school_year": link.school_year,
+        "catalog": catalog.get_public_catalog(db, link.school_id),
+    }
 
 
 def submit_public(db: Session, token: str, form: AdmissionForm) -> dict:
     link = _usable_link(db, token)
+    catalog.validate_academic(db, link.school_id, form.academic)
     application = _create_application(
         db,
         school_id=link.school_id,
@@ -159,6 +165,7 @@ def create_internal(
 ) -> AdmissionApplication:
     """La matrícula interna la llena el personal con acceso al aula: los datos ya se
     verificaron en persona, así que queda aprobada al guardarse."""
+    catalog.validate_academic(db, current.school_id, payload.form.academic)
     now = datetime.now(UTC)
     application = _create_application(
         db,
@@ -222,6 +229,13 @@ def update_application(
         raise ConflictError("La solicitud fue rechazada; ya no se puede editar.")
     changed: list[str] = []
     if payload.form is not None:
+        catalog.validate_academic(
+            db,
+            current.school_id,
+            payload.form.academic,
+            previous_track=application.track,
+            previous_program=application.program,
+        )
         _apply_form(application, payload.form)
         changed.append("form")
     if payload.school_use is not None:
@@ -295,6 +309,7 @@ def _apply_form(application: AdmissionApplication, form: AdmissionForm) -> None:
     application.student_last_names = form.student.last_names
     application.entry_type = form.entry_type
     application.grade = form.academic.grade
+    application.track = form.academic.track
     application.program = form.academic.program
     application.guardian_name = form.guardian.full_name
     application.guardian_phone = form.guardian.phone
@@ -368,6 +383,7 @@ def _detail(db: Session, application: AdmissionApplication) -> dict:
         "student_last_names": application.student_last_names,
         "entry_type": application.entry_type,
         "grade": application.grade,
+        "track": application.track,
         "program": application.program,
         "guardian_name": application.guardian_name,
         "guardian_phone": application.guardian_phone,

@@ -3,8 +3,8 @@ import {
   ENTRY_TYPE_LABELS,
   GRADE_LABELS,
   HOW_HEARD_LABELS,
-  PROGRAM_GROUPS,
   type AdmissionForm,
+  type CatalogTrack,
   type SchoolUse,
 } from "../lib/admissions";
 
@@ -156,6 +156,91 @@ function Choice<T>({ ctx, path, legend, options, required, wide }: {
   );
 }
 
+function optionCardClass(checked: boolean, disabled?: boolean) {
+  return `flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+    checked ? "border-brand-600 bg-brand-50 font-medium text-brand-900" : "border-slate-300 bg-white text-slate-800"
+  } ${disabled ? "cursor-default opacity-80" : "hover:border-brand-300"}`;
+}
+
+/** Sección 03: tipo de bachillerato y, si ese tipo lo pide, su diplomado o
+ * especialidad. Lo desactivado en el catálogo no se ofrece, salvo que sea lo que
+ * la ficha ya tiene (corrección de una solicitud vieja). */
+function AcademicChoice({ ctx, catalog, onChange }: {
+  ctx: FieldCtx<AdmissionForm>;
+  catalog: CatalogTrack[];
+  onChange: (next: AdmissionForm) => void;
+}) {
+  const { value, errors, disabled } = ctx;
+  const selectedTrack = value.academic.track;
+  const tracks = catalog.filter((track) => track.active !== false || track.code === selectedTrack);
+  const track = catalog.find((item) => item.code === selectedTrack);
+  const programs = (track?.programs ?? []).filter(
+    (program) => program.active !== false || program.code === value.academic.program,
+  );
+  const trackLegendId = useId();
+
+  function chooseTrack(code: string) {
+    if (code === selectedTrack) return;
+    onChange({ ...value, academic: { ...value.academic, track: code, program: "" } });
+  }
+
+  return (
+    <>
+      <fieldset className="sm:col-span-2 lg:col-span-3" aria-invalid={Boolean(errors["academic.track"])}
+        aria-labelledby={trackLegendId}>
+        <legend id={trackLegendId} className="text-sm font-medium text-slate-800">
+          Tipo de bachillerato<span className="text-red-700" aria-hidden="true"> *</span>
+        </legend>
+        {tracks.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">
+            El colegio todavía no ha configurado los bachilleratos disponibles.
+          </p>
+        ) : (
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            {tracks.map((item) => (
+              <label key={item.code} className={optionCardClass(item.code === selectedTrack, disabled)}>
+                <input type="radio" name="academic-track" className="accent-brand-600"
+                  checked={item.code === selectedTrack} disabled={disabled}
+                  onChange={() => chooseTrack(item.code)} />
+                {item.name}
+                {item.active === false && <span className="text-xs text-slate-500">(ya no se ofrece)</span>}
+              </label>
+            ))}
+          </div>
+        )}
+        {errors["academic.track"] && (
+          <p className="mt-1 text-xs font-medium text-red-700">{errors["academic.track"]}</p>
+        )}
+      </fieldset>
+
+      {track?.option_label && (
+        <fieldset className="sm:col-span-2 lg:col-span-3" aria-invalid={Boolean(errors["academic.program"])}>
+          <legend className="text-sm font-medium text-slate-800">
+            {track.option_label}<span className="text-red-700" aria-hidden="true"> *</span>
+            <span className="block text-xs font-normal text-slate-600">{track.name}</span>
+          </legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {programs.map((program) => {
+              const checked = value.academic.program === program.code;
+              return (
+                <label key={program.code} className={optionCardClass(checked, disabled)}>
+                  <input type="radio" name="academic-program" className="accent-brand-600" checked={checked}
+                    disabled={disabled} onChange={() => ctx.set("academic.program", program.code)} />
+                  {program.name}
+                  {program.active === false && <span className="text-xs text-slate-500">(ya no se ofrece)</span>}
+                </label>
+              );
+            })}
+          </div>
+          {errors["academic.program"] && (
+            <p className="mt-1 text-xs font-medium text-red-700">{errors["academic.program"]}</p>
+          )}
+        </fieldset>
+      )}
+    </>
+  );
+}
+
 const YES_NO: [boolean, string][] = [[true, "Sí"], [false, "No"]];
 
 function ParentFields({ ctx, who, title }: { ctx: FieldCtx<AdmissionForm>; who: "father" | "mother"; title: string }) {
@@ -173,9 +258,12 @@ function ParentFields({ ctx, who, title }: { ctx: FieldCtx<AdmissionForm>; who: 
   );
 }
 
-export function AdmissionFormFields({ value, onChange, errors = {}, disabled }: {
+export function AdmissionFormFields({ value, onChange, catalog, errors = {}, disabled }: {
   value: AdmissionForm;
   onChange: (next: AdmissionForm) => void;
+  /** Bachilleratos del colegio: el público ya viene filtrado a lo activo; el
+   * interno trae también lo desactivado (se oculta salvo que la ficha lo tenga). */
+  catalog: CatalogTrack[];
   errors?: Errors;
   disabled?: boolean;
 }) {
@@ -242,39 +330,10 @@ export function AdmissionFormFields({ value, onChange, errors = {}, disabled }: 
           label="Estudiantes del colegio: grado y sección cursados este año" wide="full" />
       </FormSection>
 
-      <FormSection number="03" title="Inscripción académica" description="Seleccione una sola opción académica.">
+      <FormSection number="03" title="Inscripción académica" description="Seleccione el tipo de bachillerato y, si corresponde, su diplomado o especialidad.">
         <Choice ctx={ctx} path="academic.grade" legend="Grado solicitado" required wide
           options={Object.entries(GRADE_LABELS)} />
-        <fieldset className="sm:col-span-2 lg:col-span-3" aria-invalid={Boolean(errors["academic.program"])}>
-          <legend className="text-sm font-medium text-slate-800">
-            Opción académica<span className="text-red-700" aria-hidden="true"> *</span>
-          </legend>
-          <div className="mt-2 space-y-4">
-            {PROGRAM_GROUPS.map((group) => (
-              <div key={group.title}>
-                <p className="text-sm font-semibold text-brand-900">{group.title}</p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {group.items.map(([code, label]) => {
-                    const checked = value.academic.program === code;
-                    return (
-                      <label key={code}
-                        className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
-                          checked ? "border-brand-600 bg-brand-50 font-medium text-brand-900" : "border-slate-300 bg-white text-slate-800"
-                        } ${disabled ? "cursor-default opacity-80" : "hover:border-brand-300"}`}>
-                        <input type="radio" name="academic-program" className="accent-brand-600" checked={checked}
-                          disabled={disabled} onChange={() => ctx.set("academic.program", code)} />
-                        {label}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-          {errors["academic.program"] && (
-            <p className="mt-1 text-xs font-medium text-red-700">{errors["academic.program"]}</p>
-          )}
-        </fieldset>
+        <AcademicChoice ctx={ctx} catalog={catalog} onChange={onChange} />
       </FormSection>
 
       <FormSection number="04" title="Salud y apoyos para la atención educativa"

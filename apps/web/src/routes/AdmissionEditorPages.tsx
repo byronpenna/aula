@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { AdmissionFormFields, SchoolUseFields } from "../components/AdmissionFormFields";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, LoadingState } from "../components/States";
+import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
 import { useAuth } from "../context/AuthContext";
 import {
   STATUS_CLASSES,
@@ -18,6 +19,7 @@ import {
   validateForm,
   type AdmissionDetail,
   type AdmissionForm,
+  type CatalogTrack,
   type SchoolUse,
 } from "../lib/admissions";
 
@@ -41,6 +43,7 @@ export function AdmissionNewPage() {
     enrollment_date: new Date().toLocaleDateString("en-CA"),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const catalog = useAdmissionCatalog();
   const save = useMutation({
     mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse),
     onSuccess: async (created) => {
@@ -51,7 +54,7 @@ export function AdmissionNewPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const found = validateForm(form);
+    const found = validateForm(form, catalog.data);
     setErrors(found);
     if (Object.keys(found).length > 0) return focusFirstError();
     save.mutate();
@@ -78,7 +81,12 @@ export function AdmissionNewPage() {
         </label>
       </header>
 
-      <AdmissionFormFields value={form} onChange={setForm} errors={errors} disabled={save.isPending} />
+      {catalog.isLoading && <LoadingState />}
+      {catalog.error && <ErrorState error={catalog.error} />}
+      {catalog.data && (
+        <AdmissionFormFields value={form} onChange={setForm} catalog={catalog.data} errors={errors}
+          disabled={save.isPending} />
+      )}
       <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} />
 
       {Object.keys(errors).length > 0 && (
@@ -106,15 +114,19 @@ export function AdmissionDetailPage() {
     queryKey: ["admission", activeSchoolId, admissionId],
     queryFn: () => admissionsApi.get(admissionId),
   });
-  if (detail.isLoading) return <LoadingState />;
-  if (detail.error) return <ErrorState error={detail.error} />;
-  if (!detail.data) return null;
+  const catalog = useAdmissionCatalog();
+  if (detail.isLoading || catalog.isLoading) return <LoadingState />;
+  if (detail.error || catalog.error) return <ErrorState error={detail.error ?? catalog.error} />;
+  if (!detail.data || !catalog.data) return null;
   // key: al aprobar/guardar, el servidor devuelve la versión nueva y el editor se
   // reinicia con ella en vez de conservar un borrador local desfasado.
-  return <AdmissionReview key={`${detail.data.id}-${detail.data.status}`} application={detail.data} />;
+  return (
+    <AdmissionReview key={`${detail.data.id}-${detail.data.status}`} application={detail.data}
+      catalog={catalog.data} />
+  );
 }
 
-function AdmissionReview({ application }: { application: AdmissionDetail }) {
+function AdmissionReview({ application, catalog }: { application: AdmissionDetail; catalog: CatalogTrack[] }) {
   const client = useQueryClient();
   const { activeSchoolId } = useAuth();
   const [form, setForm] = useState<AdmissionForm>(() => formFromServer(application.form));
@@ -162,7 +174,7 @@ function AdmissionReview({ application }: { application: AdmissionDetail }) {
   const busy = save.isPending || approve.isPending || reject.isPending;
 
   function checkForm() {
-    const found = validateForm(form);
+    const found = validateForm(form, catalog);
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusFirstError();
@@ -221,7 +233,7 @@ function AdmissionReview({ application }: { application: AdmissionDetail }) {
       )}
       {message && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
 
-      <AdmissionFormFields value={form} errors={errors} disabled={!editable || busy}
+      <AdmissionFormFields value={form} errors={errors} catalog={catalog} disabled={!editable || busy}
         onChange={(next) => { setForm(next); setDirty(true); setMessage(null); }} />
       <SchoolUseFields value={schoolUse} disabled={!editable || busy}
         onChange={(next) => { setSchoolUse(next); setDirty(true); setMessage(null); }} />

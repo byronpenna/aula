@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Breadcrumbs } from "../components/Breadcrumbs";
+import { AdmissionCatalogPanel } from "../components/AdmissionCatalogPanel";
+import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
 import { CopyButton } from "../components/CopyButton";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { useAuth } from "../context/AuthContext";
 import {
   GRADE_LABELS,
-  PROGRAM_SHORT_LABELS,
+  academicLabels,
   STATUS_CLASSES,
   STATUS_LABELS,
   admissionsApi,
@@ -22,7 +24,8 @@ const dateFormat = new Intl.DateTimeFormat("es-SV", { dateStyle: "medium" });
 
 export function AdmissionsAdminPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("vista") === "enlaces" ? "links" : "applications";
+  const view = params.get("vista");
+  const tab = view === "enlaces" ? "links" : view === "bachilleratos" ? "catalog" : "applications";
 
   return (
     <div className="space-y-5">
@@ -42,9 +45,13 @@ export function AdmissionsAdminPage() {
       </header>
 
       <div role="tablist" aria-label="Vistas de matrícula" className="flex gap-1 border-b border-brand-100">
-        {([["applications", "Solicitudes"], ["links", "Enlaces para familias"]] as const).map(([key, label]) => (
+        {([
+          ["applications", "Solicitudes", {}],
+          ["links", "Enlaces para familias", { vista: "enlaces" }],
+          ["catalog", "Bachilleratos", { vista: "bachilleratos" }],
+        ] as const).map(([key, label, search]) => (
           <button key={key} role="tab" type="button" aria-selected={tab === key}
-            onClick={() => setParams(key === "links" ? { vista: "enlaces" } : {}, { replace: true })}
+            onClick={() => setParams(search, { replace: true })}
             className={`focus-ring -mb-px min-h-11 border-b-2 px-4 text-sm font-semibold ${
               tab === key ? "border-brand-600 text-brand-900" : "border-transparent text-slate-600 hover:text-brand-800"
             }`}>
@@ -53,7 +60,9 @@ export function AdmissionsAdminPage() {
         ))}
       </div>
 
-      {tab === "applications" ? <ApplicationsList /> : <LinksPanel />}
+      {tab === "applications" && <ApplicationsList />}
+      {tab === "links" && <LinksPanel />}
+      {tab === "catalog" && <AdmissionCatalogPanel />}
     </div>
   );
 }
@@ -69,6 +78,7 @@ function ApplicationsList() {
   const { activeSchoolId } = useAuth();
   const [status, setStatus] = useState<ApplicationStatus | "">("pending_review");
   const [query, setQuery] = useState("");
+  const catalog = useAdmissionCatalog();
   const list = useQuery({
     queryKey: ["admissions", activeSchoolId, status, query],
     queryFn: () => admissionsApi.list({ status: status || undefined, q: query || undefined }),
@@ -129,7 +139,7 @@ function ApplicationsList() {
                   </td>
                   <td className="px-3 py-2.5 text-slate-700">
                     {GRADE_LABELS[item.grade]}
-                    <span className="block text-xs text-slate-600">{PROGRAM_SHORT_LABELS[item.program]}</span>
+                    <AcademicCell catalog={catalog.data} track={item.track} program={item.program} />
                   </td>
                   <td className="px-3 py-2.5 text-slate-700">
                     {item.guardian_name}
@@ -156,6 +166,20 @@ function ApplicationsList() {
         </div>
       )}
     </div>
+  );
+}
+
+function AcademicCell({ catalog, track, program }: {
+  catalog: Parameters<typeof academicLabels>[0];
+  track: string;
+  program: string | null;
+}) {
+  const labels = academicLabels(catalog, track, program);
+  return (
+    <span className="block text-xs text-slate-600">
+      {labels.track}
+      {labels.program && <span className="block">{labels.program}</span>}
+    </span>
   );
 }
 

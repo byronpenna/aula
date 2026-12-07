@@ -21,22 +21,10 @@ Email = Annotated[str, Field(max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+
 
 EntryType = Literal["new", "returning", "reentry"]
 Grade = Literal["first", "second", "third"]
-Program = Literal[
-    # Bachillerato General con Diplomado en…
-    "general_software",
-    "general_communications",
-    "general_graphic_design",
-    "general_applied_math",
-    "general_tourism",
-    "general_languages",
-    "general_power_bi",
-    "general_no_diploma",
-    # Bachillerato Técnico Vocacional en…
-    "technical_autotronics",
-    "technical_health",
-    "technical_agroindustrial",
-    "technical_management",
-]
+# Tipo de bachillerato y opción: códigos del catálogo configurable del colegio
+# (`AdmissionTrack` / `AdmissionProgram`). El formato se valida aquí; que existan
+# y estén activos lo valida el service contra la base de datos.
+CatalogCode = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[a-z0-9_]+$")]
 HowHeard = Literal["referral", "social", "visit", "expotecnia", "open_house", "other"]
 ApplicationStatus = Literal["pending_review", "approved", "rejected"]
 ApplicationSource = Literal["internal", "public"]
@@ -82,7 +70,10 @@ class ResidenceData(_Section):
 
 class AcademicData(_Section):
     grade: Grade
-    program: Program
+    track: CatalogCode
+    program: CatalogCode | None = None
+
+    _blank = field_validator("program", mode="before")(_blank_to_none)
 
 
 class HealthData(_Section):
@@ -195,11 +186,92 @@ class AdmissionLinkOut(BaseModel):
     submissions: int = 0
 
 
+# ---- Catálogo de bachilleratos ----
+
+CatalogName = Annotated[str, Field(min_length=1, max_length=120)]
+OptionLabel = Annotated[str, Field(min_length=1, max_length=40)]
+
+
+class CatalogProgramOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    code: str
+    name: str
+    sort_order: int
+    active: bool
+
+
+class CatalogTrackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    code: str
+    name: str
+    option_label: str | None
+    sort_order: int
+    active: bool
+    programs: list[CatalogProgramOut]
+
+
+class CatalogTrackCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: CatalogName
+    # None: el tipo se elige solo. Con texto ("Diplomado", "Especialidad"): exige
+    # elegir una de sus opciones.
+    option_label: OptionLabel | None = None
+
+    _blank = field_validator("option_label", mode="before")(_blank_to_none)
+
+
+class CatalogTrackUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: CatalogName | None = None
+    option_label: OptionLabel | None = None
+    # Distingue "no enviar" de "quitar las opciones": solo con este flag en true
+    # se borra option_label.
+    clear_option_label: bool = False
+    active: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
+
+    _blank = field_validator("option_label", mode="before")(_blank_to_none)
+
+
+class CatalogProgramCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: CatalogName
+
+
+class CatalogProgramUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: CatalogName | None = None
+    active: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
+
+
+class PublicCatalogProgram(BaseModel):
+    code: str
+    name: str
+
+
+class PublicCatalogTrack(BaseModel):
+    code: str
+    name: str
+    option_label: str | None
+    programs: list[PublicCatalogProgram]
+
+
 class PublicAdmissionLinkOut(BaseModel):
-    """Lo mínimo que necesita la página pública: sin ids internos."""
+    """Lo mínimo que necesita la página pública: sin ids internos. `catalog` trae
+    solo los bachilleratos y opciones activos, en orden."""
 
     school_name: str
     school_year: int
+    catalog: list[PublicCatalogTrack]
 
 
 class PublicAdmissionCreated(BaseModel):
@@ -242,7 +314,8 @@ class AdmissionSummaryOut(BaseModel):
     student_last_names: str
     entry_type: EntryType
     grade: Grade
-    program: Program
+    track: str
+    program: str | None
     guardian_name: str
     guardian_phone: str
     created_at: datetime

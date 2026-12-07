@@ -19,7 +19,11 @@ def _form(**overrides) -> dict:
             "nie": "1234567",
         },
         "residence": {"address": "Col. Las Flores, Apopa", "zone": "urban"},
-        "academic": {"grade": "first", "program": "general_software"},
+        "academic": {
+            "grade": "first",
+            "track": "general_diploma",
+            "program": "general_software",
+        },
         "health": {},
         "family": {"mother": {"full_name": "Rosa López"}, "lives_with": "mother"},
         "guardian": {
@@ -85,7 +89,14 @@ def test_public_link_flow_requires_review(db_session, client, unique_suffix):
 
     info = client.get(f"/public/admissions/{token}")
     assert info.status_code == 200
-    assert info.json() == {"school_name": school.name, "school_year": 2027}
+    body = info.json()
+    assert body["school_name"] == school.name
+    assert body["school_year"] == 2027
+    # Catálogo inicial: los tres tipos de bachillerato, en orden.
+    assert [t["code"] for t in body["catalog"]] == ["general", "general_diploma", "technical"]
+    assert body["catalog"][0]["programs"] == []
+    assert body["catalog"][1]["option_label"] == "Diplomado"
+    assert "id" not in body["catalog"][1]["programs"][0]
 
     sent = client.post(f"/public/admissions/{token}", json=_form())
     assert sent.status_code == 200, sent.text
@@ -184,8 +195,27 @@ def test_public_form_validates_required_fields(db_session, client, unique_suffix
     no_declaration = _form(declaration={"accepted": False, "guardian_signature_name": "X"})
     assert client.post(f"/public/admissions/{token}", json=no_declaration).status_code == 422
 
-    bad_program = _form(academic={"grade": "first", "program": "astronomia"})
+    bad_program = _form(
+        academic={"grade": "first", "track": "general_diploma", "program": "astronomia"}
+    )
     assert client.post(f"/public/admissions/{token}", json=bad_program).status_code == 422
+
+    # Diplomado de otro tipo de bachillerato.
+    mixed = _form(
+        academic={"grade": "first", "track": "technical", "program": "general_software"}
+    )
+    assert client.post(f"/public/admissions/{token}", json=mixed).status_code == 422
+
+    # El tipo con opciones exige elegir una; el que no tiene, no acepta ninguna.
+    missing = _form(academic={"grade": "first", "track": "technical"})
+    assert client.post(f"/public/admissions/{token}", json=missing).status_code == 422
+    general_with_option = _form(
+        academic={"grade": "first", "track": "general", "program": "general_software"}
+    )
+    assert client.post(f"/public/admissions/{token}", json=general_with_option).status_code == 422
+
+    general = _form(academic={"grade": "first", "track": "general", "program": None})
+    assert client.post(f"/public/admissions/{token}", json=general).status_code == 200
 
     extra = _form(is_admin=True)
     assert client.post(f"/public/admissions/{token}", json=extra).status_code == 422
@@ -212,4 +242,100 @@ def test_other_school_cannot_see_application(db_session, client, unique_suffix):
 
     _, _, other_headers = _setup(db_session, f"{unique_suffix}-b")
     resp = client.get(f"/api/v1/admissions/applications/{created['id']}", headers=other_headers)
+    assert resp.status_code == 404
+
+
+def test_catalog_is_configurable(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    catalog = client.get("/api/v1/admissions/catalog", headers=headers).json()
+    assert [t["name"] for t in catalog] == [
+        "Bachillerato General",
+        "Bachillerato General con Diplomado",
+        "Bachillerato Técnico Vocacional",
+    ]
+
+    # Nuevo tipo de bachillerato con opciones: se crea con código estable y al final.
+    catalog = client.post(
+        "/api/v1/admissions/catalog/tracks",
+        headers=headers,
+        json={"name": "Bachillerato en Artes", "option_label": "Mención"},
+    ).json()
+    arts = catalog[-1]
+    assert arts["code"] == "bachillerato_en_artes"
+    assert arts["programs"] == []
+
+    catalog = client.post(
+        f"/api/v1/admissions/catalog/tracks/{arts['id']}/programs",
+        headers=headers,
+        json={"name": "Música"},
+    ).json()
+    music = catalog[-1]["programs"][0]
+    assert music["code"] == "bachillerato_en_artes_musica"
+
+    token = client.post(
+        "/api/v1/admissions/links", headers=headers, json={"label": "L", "school_year": 2027}
+    ).json()["token"]
+    form = _form(
+        academic={"grade": "first", "track": "bachillerato_en_artes", "program": music["code"]}
+    )
+    sent = client.post(f"/public/admissions/{token}", json=form)
+    assert sent.status_code == 200, sent.text
+    app_id = client.get("/api/v1/admissions/applications", headers=headers).json()[0]["id"]
+
+    # Desactivar la opción la quita del formulario público y de nuevas solicitudes…
+    client.patch(
+        f"/api/v1/admissions/catalog/programs/{music['id']}",
+        headers=headers,
+        json={"active": False},
+    )
+    public = client.get(f"/public/admissions/{token}").json()["catalog"]
+    assert "bachillerato_en_artes" not in [t["code"] for t in public]
+    assert client.post(f"/public/admissions/{token}", json=form).status_code == 422
+
+    # …pero la ficha que ya la eligió se puede seguir corrigiendo.
+    form["student"]["nie"] = "999"
+    upd = client.put(
+        f"/api/v1/admissions/applications/{app_id}", headers=headers, json={"form": form}
+    )
+    assert upd.status_code == 200, upd.text
+
+    # Renombrar no cambia el código.
+    general_id = catalog[0]["id"]
+    renamed = client.patch(
+        f"/api/v1/admissions/catalog/tracks/{general_id}",
+        headers=headers,
+        json={"name": "Bachillerato General (sin diplomado)"},
+    ).json()
+    assert renamed[0]["code"] == "general"
+    assert renamed[0]["name"] == "Bachillerato General (sin diplomado)"
+
+    # Un tipo sin opciones no admite agregar opciones.
+    resp = client.post(
+        f"/api/v1/admissions/catalog/tracks/{general_id}/programs",
+        headers=headers,
+        json={"name": "X"},
+    )
+    assert resp.status_code == 409
+
+
+def test_teacher_cannot_change_catalog(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix, role="teacher")
+    assert client.get("/api/v1/admissions/catalog", headers=headers).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/admissions/catalog/tracks", headers=headers, json={"name": "X"}
+        ).status_code
+        == 403
+    )
+
+
+def test_catalog_is_per_school(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    _, _, other_headers = _setup(db_session, f"{unique_suffix}-b")
+    track_id = client.get("/api/v1/admissions/catalog", headers=headers).json()[0]["id"]
+    resp = client.patch(
+        f"/api/v1/admissions/catalog/tracks/{track_id}",
+        headers=other_headers,
+        json={"name": "Ajeno"},
+    )
     assert resp.status_code == 404

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import CurrentMembership, get_current_user, require_permission
 from app.core.permissions import ADMISSIONS_MANAGE
 from app.db.session import get_db
-from app.modules.admissions import service
+from app.modules.admissions import catalog, service
 from app.modules.admissions.schemas import (
     AdmissionApprove,
     AdmissionForm,
@@ -19,6 +19,11 @@ from app.modules.admissions.schemas import (
     AdmissionSummaryOut,
     AdmissionUpdate,
     ApplicationStatus,
+    CatalogProgramCreate,
+    CatalogProgramUpdate,
+    CatalogTrackCreate,
+    CatalogTrackOut,
+    CatalogTrackUpdate,
     InternalAdmissionCreate,
     PublicAdmissionCreated,
     PublicAdmissionLinkOut,
@@ -42,6 +47,70 @@ def public_link(token: str, db: Session = Depends(get_db)) -> dict:
 @public_router.post("/{token}", response_model=PublicAdmissionCreated)
 def public_submit(token: str, payload: AdmissionForm, db: Session = Depends(get_db)) -> dict:
     return service.submit_public(db, token, payload)
+
+
+# ---- Catálogo de bachilleratos ----
+# Leerlo basta con admissions:manage (lo usa el formulario interno); cambiarlo
+# también, porque es la misma gente que arma la matrícula.
+
+
+@router.get("/catalog", response_model=list[CatalogTrackOut])
+def get_catalog(
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> list[dict]:
+    return catalog.get_catalog(db, current.school_id)
+
+
+@router.post("/catalog/tracks", response_model=list[CatalogTrackOut])
+def create_track(
+    payload: CatalogTrackCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> list[dict]:
+    return catalog.create_track(db, current, user.id, payload, request.state.request_id)
+
+
+@router.patch("/catalog/tracks/{track_id}", response_model=list[CatalogTrackOut])
+def update_track(
+    track_id: uuid.UUID,
+    payload: CatalogTrackUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> list[dict]:
+    return catalog.update_track(db, current, user.id, track_id, payload, request.state.request_id)
+
+
+@router.post("/catalog/tracks/{track_id}/programs", response_model=list[CatalogTrackOut])
+def create_program(
+    track_id: uuid.UUID,
+    payload: CatalogProgramCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> list[dict]:
+    return catalog.create_program(
+        db, current, user.id, track_id, payload, request.state.request_id
+    )
+
+
+@router.patch("/catalog/programs/{program_id}", response_model=list[CatalogTrackOut])
+def update_program(
+    program_id: uuid.UUID,
+    payload: CatalogProgramUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> list[dict]:
+    return catalog.update_program(
+        db, current, user.id, program_id, payload, request.state.request_id
+    )
 
 
 @router.get("/links", response_model=list[AdmissionLinkOut])

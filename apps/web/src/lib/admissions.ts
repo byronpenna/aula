@@ -7,19 +7,6 @@ import { ApiError, apiClient } from "./apiClient";
 
 export type EntryType = "new" | "returning" | "reentry";
 export type Grade = "first" | "second" | "third";
-export type Program =
-  | "general_software"
-  | "general_communications"
-  | "general_graphic_design"
-  | "general_applied_math"
-  | "general_tourism"
-  | "general_languages"
-  | "general_power_bi"
-  | "general_no_diploma"
-  | "technical_autotronics"
-  | "technical_health"
-  | "technical_agroindustrial"
-  | "technical_management";
 export type ApplicationStatus = "pending_review" | "approved" | "rejected";
 export type HowHeard = "referral" | "social" | "visit" | "expotecnia" | "open_house" | "other";
 
@@ -35,47 +22,45 @@ export const GRADE_LABELS: Record<Grade, string> = {
   third: "Tercer año",
 };
 
-export const PROGRAM_GROUPS: { title: string; items: [Program, string][] }[] = [
-  {
-    title: "Bachillerato General con Diplomado en",
-    items: [
-      ["general_software", "Desarrollo de Software"],
-      ["general_communications", "Comunicaciones"],
-      ["general_graphic_design", "Diseño Gráfico y Marketing Digital"],
-      ["general_applied_math", "Matemáticas Aplicadas a la Ingeniería"],
-      ["general_tourism", "Gestión Turística y Gastronomía"],
-      ["general_languages", "Idiomas"],
-      ["general_power_bi", "Power BI y Análisis de Datos"],
-    ],
-  },
-  {
-    title: "Bachillerato General",
-    items: [["general_no_diploma", "Bachillerato General sin diplomado"]],
-  },
-  {
-    title: "Bachillerato Técnico Vocacional en",
-    items: [
-      ["technical_autotronics", "Autotrónica"],
-      ["technical_health", "Salud y Bienestar Social"],
-      ["technical_agroindustrial", "Procesos Agroindustriales"],
-      ["technical_management", "Gestión Organizacional"],
-    ],
-  },
-];
+// ---- Catálogo de bachilleratos ----
+// Configurable por colegio (Administración > Matrícula > Bachilleratos; API
+// /admissions/catalog). Un tipo con `option_label` ("Diplomado", "Especialidad")
+// exige elegir una de sus opciones; sin `option_label` se elige solo.
 
-export const PROGRAM_LABELS = Object.fromEntries(
-  PROGRAM_GROUPS.flatMap((group) =>
-    group.items.map(([code, label]) => [
-      code,
-      group.title.endsWith(" en") ? `${group.title.replace(/ en$/, "")}: ${label}` : label,
-    ]),
-  ),
-) as Record<Program, string>;
+export interface CatalogProgram {
+  id?: string;
+  code: string;
+  name: string;
+  sort_order?: number;
+  /** Solo en el catálogo interno; el público ya viene filtrado a lo activo. */
+  active?: boolean;
+}
 
-/** Solo el nombre del programa, sin el tipo de bachillerato (para tablas). */
-export const PROGRAM_SHORT_LABELS = Object.fromEntries(
-  PROGRAM_GROUPS.flatMap((group) => group.items),
-) as Record<Program, string>;
+export interface CatalogTrack {
+  id?: string;
+  code: string;
+  name: string;
+  option_label: string | null;
+  sort_order?: number;
+  active?: boolean;
+  programs: CatalogProgram[];
+}
+
+/** Nombres para mostrar el bachillerato elegido en una ficha. Si el código ya no
+ * está en el catálogo (no debería: nada se borra), se muestra el código. */
+export function academicLabels(
+  catalog: CatalogTrack[] | undefined,
+  track: string,
+  program: string | null | undefined,
+) {
+  const found = catalog?.find((item) => item.code === track);
+  const option = program ? found?.programs.find((item) => item.code === program) : undefined;
+  return {
+    track: found?.name ?? track,
+    program: program ? (option?.name ?? program) : null,
+    optionLabel: found?.option_label ?? null,
+  };
+}
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
   pending_review: "Pendiente de revisión",
@@ -138,7 +123,7 @@ export interface AdmissionForm {
     last_grade_passed: string;
     current_grade_section: string;
   };
-  academic: { grade: Grade | ""; program: Program | "" };
+  academic: { grade: Grade | ""; track: string; program: string };
   health: { conditions: string; medications: string; support_needs: string };
   family: {
     father: ParentData;
@@ -217,7 +202,7 @@ export function emptyForm(): AdmissionForm {
       last_grade_passed: "",
       current_grade_section: "",
     },
-    academic: { grade: "", program: "" },
+    academic: { grade: "", track: "", program: "" },
     health: { conditions: "", medications: "", support_needs: "" },
     family: {
       father: emptyParent(),
@@ -329,23 +314,26 @@ export function schoolUseToPayload(value: SchoolUse): unknown {
 }
 
 /** Campos obligatorios: los mismos que exige la API, con mensajes en español. */
-export function validateForm(form: AdmissionForm): Record<string, string> {
+export function validateForm(
+  form: AdmissionForm,
+  catalog: CatalogTrack[] | undefined,
+): Record<string, string> {
   const errors: Record<string, string> = {};
   const required: [string, string, string][] = [
-    ["entry_type", form.entry_type, "Selecciona el tipo de ingreso."],
-    ["student.first_names", form.student.first_names, "Escribe los nombres del estudiante."],
-    ["student.last_names", form.student.last_names, "Escribe los apellidos del estudiante."],
-    ["student.birth_date", form.student.birth_date, "Indica la fecha de nacimiento."],
-    ["student.sex", form.student.sex, "Selecciona el sexo."],
-    ["academic.grade", form.academic.grade, "Selecciona el grado solicitado."],
-    ["academic.program", form.academic.program, "Selecciona una opción académica."],
-    ["guardian.who", form.guardian.who, "Indica quién es el representante."],
-    ["guardian.full_name", form.guardian.full_name, "Escribe el nombre del representante."],
-    ["guardian.phone", form.guardian.phone, "Escribe el celular principal."],
+    ["entry_type", form.entry_type, "Seleccione el tipo de ingreso."],
+    ["student.first_names", form.student.first_names, "Escriba los nombres del estudiante."],
+    ["student.last_names", form.student.last_names, "Escriba los apellidos del estudiante."],
+    ["student.birth_date", form.student.birth_date, "Indique la fecha de nacimiento."],
+    ["student.sex", form.student.sex, "Seleccione el sexo."],
+    ["academic.grade", form.academic.grade, "Seleccione el grado solicitado."],
+    ["academic.track", form.academic.track, "Seleccione el tipo de bachillerato."],
+    ["guardian.who", form.guardian.who, "Indique quién es el representante."],
+    ["guardian.full_name", form.guardian.full_name, "Escriba el nombre del representante."],
+    ["guardian.phone", form.guardian.phone, "Escriba el celular principal."],
     [
       "declaration.guardian_signature_name",
       form.declaration.guardian_signature_name,
-      "Escribe el nombre del representante que firma.",
+      "Escriba el nombre del representante que firma.",
     ],
   ];
   for (const [key, value, message] of required) {
@@ -353,13 +341,17 @@ export function validateForm(form: AdmissionForm): Record<string, string> {
   }
   const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   if (form.student.email.trim() && !emailPattern.test(form.student.email.trim())) {
-    errors["student.email"] = "Revisa el correo electrónico.";
+    errors["student.email"] = "Revise el correo electrónico.";
   }
   if (form.guardian.email.trim() && !emailPattern.test(form.guardian.email.trim())) {
-    errors["guardian.email"] = "Revisa el correo electrónico.";
+    errors["guardian.email"] = "Revise el correo electrónico.";
+  }
+  const track = catalog?.find((item) => item.code === form.academic.track);
+  if (track?.option_label && !form.academic.program) {
+    errors["academic.program"] = `Seleccione ${track.option_label.toLowerCase()}.`;
   }
   if (!form.declaration.accepted) {
-    errors["declaration.accepted"] = "Debes aceptar la declaración para enviar la solicitud.";
+    errors["declaration.accepted"] = "Debe aceptar la declaración para enviar la solicitud.";
   }
   return errors;
 }
@@ -376,7 +368,8 @@ export interface AdmissionSummary {
   student_last_names: string;
   entry_type: EntryType;
   grade: Grade;
-  program: Program;
+  track: string;
+  program: string | null;
   guardian_name: string;
   guardian_phone: string;
   created_at: string;
@@ -434,7 +427,7 @@ function toApiError(error: any): never {
 
 export async function fetchPublicLink(token: string) {
   try {
-    return (await publicClient.get<{ school_name: string; school_year: number }>(
+    return (await publicClient.get<{ school_name: string; school_year: number; catalog: CatalogTrack[] }>(
       `/public/admissions/${encodeURIComponent(token)}`,
     )).data;
   } catch (error) {
@@ -485,4 +478,18 @@ export const admissionsApi = {
     })).data,
   revokeLink: async (id: string) =>
     (await apiClient.post<AdmissionLink>(`/admissions/links/${id}/revoke`)).data,
+  catalog: async () => (await apiClient.get<CatalogTrack[]>("/admissions/catalog")).data,
+  createTrack: async (name: string, optionLabel: string | null) =>
+    (await apiClient.post<CatalogTrack[]>("/admissions/catalog/tracks", {
+      name,
+      option_label: optionLabel,
+    })).data,
+  updateTrack: async (
+    id: string,
+    changes: { name?: string; option_label?: string; clear_option_label?: boolean; active?: boolean; sort_order?: number },
+  ) => (await apiClient.patch<CatalogTrack[]>(`/admissions/catalog/tracks/${id}`, changes)).data,
+  createProgram: async (trackId: string, name: string) =>
+    (await apiClient.post<CatalogTrack[]>(`/admissions/catalog/tracks/${trackId}/programs`, { name })).data,
+  updateProgram: async (id: string, changes: { name?: string; active?: boolean; sort_order?: number }) =>
+    (await apiClient.patch<CatalogTrack[]>(`/admissions/catalog/programs/${id}`, changes)).data,
 };
