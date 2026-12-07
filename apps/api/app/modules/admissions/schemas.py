@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -171,6 +172,8 @@ class AdmissionLinkCreate(BaseModel):
     label: Annotated[str, Field(min_length=1, max_length=120)]
     school_year: int = Field(ge=2000, le=2100)
     expires_at: datetime | None = None
+    # Plan cuya cuota de matrícula verá la familia; None = el plan por defecto.
+    payment_plan_id: uuid.UUID | None = None
 
 
 class AdmissionLinkOut(BaseModel):
@@ -184,6 +187,9 @@ class AdmissionLinkOut(BaseModel):
     status: Literal["active", "revoked"]
     created_at: datetime
     submissions: int = 0
+    payment_plan_id: uuid.UUID | None = None
+    payment_plan_name: str | None = None
+    enrollment_fee: Decimal | None = None
 
 
 # ---- Catálogo de bachilleratos ----
@@ -272,11 +278,68 @@ class PublicAdmissionLinkOut(BaseModel):
     school_name: str
     school_year: int
     catalog: list[PublicCatalogTrack]
+    # Cuota de matrícula (primera cuota del plan de pagos) que la familia debe
+    # cancelar para que se apruebe la solicitud. None si el año no tiene plan.
+    enrollment_fee: Decimal | None = None
 
 
 class PublicAdmissionCreated(BaseModel):
     folio: int
     school_year: int
+
+
+# ---- Inscripción y pago de la matrícula ----
+
+
+class MatriculaPayment(BaseModel):
+    """Cobro de la cuota de matrícula, con las mismas reglas que Contabilidad:
+    en efectivo, con cuánto pagó (para el vuelto); con tarjeta, la autorización."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    method: Literal["cash", "card"]
+    amount_tendered: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    authorization_number: Annotated[str, Field(max_length=60)] | None = None
+    paid_at: date | None = None
+
+    _blank = field_validator("authorization_number", mode="before")(_blank_to_none)
+
+
+class AdmissionEnrollment(BaseModel):
+    """Obligatorio para aprobar: sección del año donde queda inscrito, plan de
+    pagos que se le asigna y el cobro de su primera cuota (la matrícula)."""
+
+    section_id: uuid.UUID
+    payment_plan_id: uuid.UUID
+    payment: MatriculaPayment
+
+
+class EnrollmentSectionOption(BaseModel):
+    id: uuid.UUID
+    name: str
+    grade_level_name: str | None
+
+
+class EnrollmentPlanOption(BaseModel):
+    id: uuid.UUID
+    name: str
+    total_amount: Decimal
+    installments: int
+    enrollment_fee: Decimal
+    enrollment_due_date: date
+
+
+class EnrollmentOptionsOut(BaseModel):
+    """Lo que se elige al aprobar: el año académico que corresponde al año
+    lectivo de la ficha, sus secciones y sus planes de pago activos."""
+
+    school_year: int
+    academic_year_id: uuid.UUID | None
+    academic_year_label: str | None
+    year_open: bool
+    sections: list[EnrollmentSectionOption]
+    plans: list[EnrollmentPlanOption]
+    default_plan_id: uuid.UUID | None
 
 
 # ---- Solicitudes ----
@@ -286,6 +349,7 @@ class InternalAdmissionCreate(BaseModel):
     school_year: int = Field(ge=2000, le=2100)
     form: AdmissionForm
     school_use: SchoolUseData = Field(default_factory=SchoolUseData)
+    enrollment: AdmissionEnrollment
 
 
 class AdmissionUpdate(BaseModel):
@@ -296,6 +360,7 @@ class AdmissionUpdate(BaseModel):
 class AdmissionApprove(BaseModel):
     school_use: SchoolUseData | None = None
     notes: Annotated[str, Field(max_length=2000)] | None = None
+    enrollment: AdmissionEnrollment
 
 
 class AdmissionPreview(BaseModel):
@@ -314,6 +379,10 @@ class PreviewStudent(BaseModel):
     track_name: str | None
     option_label: str | None
     program_name: str | None
+    # Sección donde ya está inscrito en ese año (alumno existente), si la hay:
+    # aprobar solo puede usar esa misma sección.
+    current_section_id: uuid.UUID | None = None
+    current_section: str | None = None
 
 
 class PreviewGuardian(BaseModel):
@@ -356,9 +425,29 @@ class RecordGuardian(BaseModel):
     relationship: str | None
 
 
+class RecordPayment(BaseModel):
+    method: Literal["cash", "card"]
+    amount_total: Decimal
+    amount_tendered: Decimal | None
+    change_given: Decimal | None
+    authorization_number: str | None
+    paid_at: date
+
+
+class RecordEnrollment(BaseModel):
+    academic_year_label: str | None
+    section_name: str | None
+    grade_level_name: str | None
+    plan_name: str | None
+    enrollment_fee: Decimal | None
+    enrollment_due_date: date | None
+    payment: RecordPayment | None
+
+
 class AdmissionRecords(BaseModel):
     student: RecordStudent | None
     guardian: RecordGuardian | None
+    enrollment: RecordEnrollment | None = None
 
 
 class AdmissionReject(BaseModel):

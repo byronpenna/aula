@@ -318,7 +318,12 @@ def assign_plan_to_student(
     student_id: uuid.UUID,
     payment_plan_id: uuid.UUID,
     request_id: str | None,
+    *,
+    commit: bool = True,
 ) -> tuple[StudentPaymentPlan, PaymentPlan, list[StudentInstallment]]:
+    """`commit=False` lo usa la matrícula (admissions/service.py): asigna el plan
+    dentro de la misma transacción que crea al alumno, su inscripción y el cobro
+    de la matrícula, para que todo se confirme junto o nada."""
     _require_academic_year(db, current.school_id, academic_year_id)
     plan = _require_plan(db, current.school_id, payment_plan_id)
     if plan.academic_year_id != academic_year_id:
@@ -374,6 +379,9 @@ def assign_plan_to_student(
         target_id=str(assignment.id),
         request_id=request_id,
     )
+    if not commit:
+        db.flush()
+        return assignment, plan, student_installments
     db.commit()
     db.refresh(assignment)
     for student_installment in student_installments:
@@ -443,6 +451,8 @@ def record_payment_transaction(
     amount_tendered: Decimal | None,
     paid_at: date | None,
     request_id: str | None,
+    *,
+    commit: bool = True,
 ) -> tuple[PaymentTransaction, list[StudentInstallment]]:
     """Contabilidad (sección nueva, billing:manage): un cobro puede cubrir varias
     mensualidades del MISMO alumno a la vez — registrar un pago es lo único que
@@ -525,6 +535,9 @@ def record_payment_transaction(
         target_id=str(transaction.id),
         request_id=request_id,
     )
+    if not commit:
+        db.flush()
+        return transaction, installments
     db.commit()
     db.refresh(transaction)
     for installment in installments:

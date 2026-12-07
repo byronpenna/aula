@@ -7,6 +7,7 @@ import {
   emptyForm,
   fetchPublicLink,
   folioLabel,
+  money,
   submitPublicAdmission,
   validateForm,
   type AdmissionForm,
@@ -25,6 +26,7 @@ export function PublicAdmissionPage() {
   const [form, setForm] = useState<AdmissionForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const submit = useMutation({ mutationFn: () => submitPublicAdmission(token, form) });
+  const fee = link.data?.enrollment_fee ?? null;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -77,6 +79,7 @@ export function PublicAdmissionPage() {
               La matrícula se completa cuando el colegio verifica los datos y recibe la documentación.
               Guarde este número para cualquier consulta.
             </p>
+            <PaymentNotice fee={fee} className="mt-4" />
           </Notice>
         )}
 
@@ -91,6 +94,7 @@ export function PublicAdmissionPage() {
               <p className="mt-2">
                 Al enviar, el colegio revisará la información antes de confirmar la matrícula.
               </p>
+              <PaymentNotice fee={fee} className="mt-4" />
             </div>
 
             <AdmissionFormFields value={form} onChange={setForm} catalog={link.data.catalog} errors={errors}
@@ -120,6 +124,27 @@ export function PublicAdmissionPage() {
           </form>
         )}
       </main>
+    </div>
+  );
+}
+
+/** La solicitud solo se aprueba con la matrícula cancelada en el colegio. */
+function PaymentNotice({ fee, className = "" }: { fee: string | null; className?: string }) {
+  return (
+    <div className={`flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 ${className}`}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+        className="mt-0.5 size-5 shrink-0 text-amber-700">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+      </svg>
+      <div className="text-sm">
+        <p className="font-semibold">
+          Pago de matrícula{fee ? `: ${money(fee)}` : ""}
+        </p>
+        <p className="mt-1">
+          Para que su matrícula sea aprobada debe cancelar la matrícula{fee ? ` de ${money(fee)}` : ""} en
+          el colegio, en efectivo o con tarjeta. Mientras no se registre el pago, la solicitud queda pendiente.
+        </p>
+      </div>
     </div>
   );
 }

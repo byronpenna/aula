@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { formatDateOnly } from "../lib/dates";
+import { EnrollmentRecordCard } from "./AdmissionEnrollment";
 import type { AdmissionDetail, ApprovalPreview } from "../lib/admissions";
 
 // Registros de Alumnos y Tutores que deja una matrícula: la vista previa antes de
@@ -91,12 +92,12 @@ function GuardianRows({ guardian }: { guardian: GuardianLike }) {
 
 /** Matrícula aprobada: lo que se creó (o se vinculó) en Alumnos y Tutores. */
 export function AdmissionRecordsPanel({ records }: { records: NonNullable<AdmissionDetail["records"]> }) {
-  const { student, guardian } = records;
+  const { student, guardian, enrollment } = records;
   return (
     <section aria-labelledby="admission-records" className="space-y-3 rounded-2xl border border-brand-100 bg-brand-50/50 p-4 sm:p-5">
       <div>
         <h2 id="admission-records" className="font-display text-lg font-semibold text-brand-900">Registros de esta matrícula</h2>
-        <p className="text-sm text-slate-700">Así están hoy en Alumnos y Tutores. Para modificarlos, ábralos en su sección.</p>
+        <p className="text-sm text-slate-700">Así están hoy en Alumnos, Tutores y Contabilidad. Para modificarlos, ábralos en su sección.</p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         {student && (
@@ -117,17 +118,21 @@ export function AdmissionRecordsPanel({ records }: { records: NonNullable<Admiss
             <GuardianRows guardian={guardian} />
           </RecordCard>
         )}
+        {enrollment && <EnrollmentRecordCard record={enrollment} />}
       </div>
     </section>
   );
 }
 
 /** Solicitud de las familias: qué hará la aprobación, antes de confirmarla. */
-export function ApprovalPreviewPanel({ preview, busy, onConfirm, onCancel }: {
+export function ApprovalPreviewPanel({ preview, busy, onConfirm, onCancel, children, confirmLabel }: {
   preview: ApprovalPreview;
+  confirmLabel?: string;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Inscripción y cobro de la matrícula, que se capturan antes de confirmar. */
+  children?: ReactNode;
 }) {
   const { student, guardian, blocking_error: blockingError } = preview;
   return (
@@ -144,6 +149,9 @@ export function ApprovalPreviewPanel({ preview, busy, onConfirm, onCancel }: {
           <StudentRows student={student} />
           {student.action === "link" && (
             <p className="pt-1 text-xs text-slate-600">Se le asignará el bachillerato de esta ficha; sus demás datos en Alumnos no cambian.</p>
+          )}
+          {student.current_section && (
+            <p className="text-xs text-slate-600">Ya está inscrito este año en {student.current_section}.</p>
           )}
         </RecordCard>
         {guardian ? (
@@ -165,6 +173,7 @@ export function ApprovalPreviewPanel({ preview, busy, onConfirm, onCancel }: {
           </RecordCard>
         )}
       </div>
+      {children}
       {blockingError && (
         <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{blockingError}</p>
       )}
@@ -172,7 +181,7 @@ export function ApprovalPreviewPanel({ preview, busy, onConfirm, onCancel }: {
         <button type="button" className="admin-row-action" disabled={busy} onClick={onCancel}>Volver a la ficha</button>
         <button type="button" disabled={busy || Boolean(blockingError)} onClick={onConfirm}
           className="focus-ring min-h-11 rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
-          {busy ? "Aprobando…" : "Confirmar y aprobar"}
+          {busy ? "Aprobando…" : confirmLabel ?? "Confirmar y aprobar"}
         </button>
       </div>
     </div>

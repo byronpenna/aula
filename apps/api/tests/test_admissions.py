@@ -3,9 +3,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
+from app.modules.academics.models import AcademicYear, GradeLevel, Section
+from app.modules.billing.models import PaymentPlan, PaymentPlanInstallment
 from tests import factories as f
+
+# Año académico, secciones y plan de pagos de cada colegio de prueba, por año
+# lectivo: aprobar una matrícula exige inscribirla y cobrar la matrícula.
+_YEARS: dict[str, dict[int, dict]] = {}
 
 
 def _form(**overrides) -> dict:
@@ -48,8 +55,58 @@ def _setup(db_session, unique_suffix, role="school_admin"):
     school = f.create_school(db_session, f"Colegio {unique_suffix}")
     user = f.create_user(db_session, display_name="Secretaría", cognito_sub=f"adm-{unique_suffix}")
     f.add_membership(db_session, school=school, user=user, role_codes=[role])
+    grade = GradeLevel(school_id=school.id, name="Primer año", sort_order=1)
+    db_session.add(grade)
+    db_session.flush()
+    years = {year: _school_year(db_session, school, grade, year) for year in (2027, 2028)}
     db_session.commit()
-    return school, user, f.auth_headers(user, school_id=school.id)
+    headers = f.auth_headers(user, school_id=school.id)
+    _YEARS[headers["Authorization"]] = years
+    return school, user, headers
+
+
+def _school_year(db_session, school, grade, year: int) -> dict:
+    """Año con secciones A y B y el plan "Matrícula y mensualidades": $65 de
+    matrícula el 5 de enero y 11 mensualidades de $50."""
+    academic_year = AcademicYear(
+        school_id=school.id, label=str(year), starts_on=date(year, 1, 18),
+        ends_on=date(year, 11, 30),
+    )
+    db_session.add(academic_year)
+    db_session.flush()
+    sections = [
+        Section(school_id=school.id, academic_year_id=academic_year.id,
+                grade_level_id=grade.id, name=name)
+        for name in ("A", "B")
+    ]
+    plan = PaymentPlan(
+        school_id=school.id, academic_year_id=academic_year.id,
+        name=f"Matrícula y mensualidades {year}", total_amount=Decimal("615.00"),
+    )
+    db_session.add_all([*sections, plan])
+    db_session.flush()
+    db_session.add_all(
+        [PaymentPlanInstallment(school_id=school.id, payment_plan_id=plan.id,
+                                due_date=date(year, 1, 5), amount=Decimal("65.00"))]
+        + [
+            PaymentPlanInstallment(school_id=school.id, payment_plan_id=plan.id,
+                                   due_date=date(year, month, 10), amount=Decimal("50.00"))
+            for month in range(2, 13)
+        ]
+    )
+    db_session.flush()
+    return {"year": academic_year, "sections": sections, "plan": plan}
+
+
+def _enr(headers, year: int = 2027, section: int = 0, **payment) -> dict:
+    """Inscripción y pago de la matrícula para aprobar (por defecto, sección A
+    y $100 en efectivo)."""
+    data = _YEARS[headers["Authorization"]][year]
+    return {
+        "section_id": str(data["sections"][section].id),
+        "payment_plan_id": str(data["plan"].id),
+        "payment": {"method": "cash", "amount_tendered": "100.00", **payment},
+    }
 
 
 def test_internal_admission_is_approved_and_gets_folio(db_session, client, unique_suffix):
@@ -58,7 +115,7 @@ def test_internal_admission_is_approved_and_gets_folio(db_session, client, uniqu
     first = client.post(
         "/api/v1/admissions/applications",
         headers=headers,
-        json={"school_year": 2027, "form": _form(), "school_use": {"file_number": "EXP-1"}},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form(), "school_use": {"file_number": "EXP-1"}},
     )
     assert first.status_code == 200, first.text
     body = first.json()
@@ -72,7 +129,7 @@ def test_internal_admission_is_approved_and_gets_folio(db_session, client, uniqu
     second = client.post(
         "/api/v1/admissions/applications",
         headers=headers,
-        json={"school_year": 2027, "form": _form()},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form()},
     )
     assert second.json()["folio"] == 2
 
@@ -121,15 +178,15 @@ def test_public_link_flow_requires_review(db_session, client, unique_suffix):
     approved = client.post(
         f"/api/v1/admissions/applications/{app_id}/approve",
         headers=headers,
-        json={"school_use": {"assigned_section": "A", "documentation": "complete"}},
+        json={"school_use": {"documentation": "complete"}, "enrollment": _enr(headers)},
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
-    assert approved.json()["school_use"]["assigned_section"] == "A"
+    assert approved.json()["school_use"]["assigned_section"] == "Primer año A"
     assert approved.json()["link_label"] == "Familias nuevo ingreso"
 
     again = client.post(
-        f"/api/v1/admissions/applications/{app_id}/approve", headers=headers, json={}
+        f"/api/v1/admissions/applications/{app_id}/approve", headers=headers, json={"enrollment": _enr(headers)}
     )
     assert again.status_code == 409
 
@@ -237,7 +294,7 @@ def test_other_school_cannot_see_application(db_session, client, unique_suffix):
     created = client.post(
         "/api/v1/admissions/applications",
         headers=headers,
-        json={"school_year": 2027, "form": _form()},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form()},
     ).json()
 
     _, _, other_headers = _setup(db_session, f"{unique_suffix}-b")
@@ -370,7 +427,7 @@ def test_approving_public_admission_creates_student_with_specialty(
     assert _students(client, headers) == []
 
     approved = client.post(
-        f"/api/v1/admissions/applications/{app_id}/approve", headers=headers, json={}
+        f"/api/v1/admissions/applications/{app_id}/approve", headers=headers, json={"enrollment": _enr(headers)}
     )
     assert approved.status_code == 200, approved.text
     student_id = approved.json()["student_profile_id"]
@@ -399,7 +456,7 @@ def test_internal_admission_uses_file_number_and_links_returning_student(
     created = client.post(
         "/api/v1/admissions/applications",
         headers=headers,
-        json={"school_year": 2027, "form": _form(), "school_use": {"file_number": "EXP-77"}},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form(), "school_use": {"file_number": "EXP-77"}},
     ).json()
     [student] = _students(client, headers)
     assert created["student_profile_id"] == student["id"]
@@ -413,7 +470,7 @@ def test_internal_admission_uses_file_number_and_links_returning_student(
     again["academic"] = {"grade": "second", "track": "general", "program": None}
     second = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2028, "form": again},
+        json={"school_year": 2028, "enrollment": _enr(headers, 2028), "form": again},
     ).json()
     students = _students(client, headers)
     assert len(students) == 1
@@ -427,7 +484,7 @@ def test_file_number_of_another_student_blocks_approval(db_session, client, uniq
     client.post(
         "/api/v1/admissions/applications",
         headers=headers,
-        json={"school_year": 2027, "form": _form(), "school_use": {"file_number": "EXP-1"}},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form(), "school_use": {"file_number": "EXP-1"}},
     )
     token = client.post(
         "/api/v1/admissions/links", headers=headers, json={"label": "L", "school_year": 2027}
@@ -440,7 +497,7 @@ def test_file_number_of_another_student_blocks_approval(db_session, client, uniq
     clash = client.post(
         f"/api/v1/admissions/applications/{pending}/approve",
         headers=headers,
-        json={"school_use": {"file_number": "EXP-1"}},
+        json={"school_use": {"file_number": "EXP-1"}, "enrollment": _enr(headers)},
     )
     assert clash.status_code == 409
     assert "EXP-1" in clash.json()["error"]["message"]
@@ -451,7 +508,7 @@ def test_file_number_of_another_student_blocks_approval(db_session, client, uniq
     ok = client.post(
         f"/api/v1/admissions/applications/{pending}/approve",
         headers=headers,
-        json={"school_use": {"file_number": "EXP-2"}},
+        json={"school_use": {"file_number": "EXP-2"}, "enrollment": _enr(headers)},
     )
     assert ok.status_code == 200, ok.text
     assert len(_students(client, headers)) == 2
@@ -463,7 +520,7 @@ def test_add_student_for_application_approved_before(db_session, client, unique_
     _, _, headers = _setup(db_session, unique_suffix)
     created = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2027, "form": _form()},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form()},
     ).json()
     # Simula una ficha aprobada antes de este cambio: sin alumno vinculado.
     application = db_session.get(AdmissionApplication, created["id"])
@@ -533,7 +590,7 @@ def test_approval_creates_guardian_and_links_it(db_session, client, unique_suffi
     form = _with_guardian(form, dui="01234567-8", email="rosa@example.com", address="Apopa")
     created = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2027, "form": form},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": form},
     ).json()
     assert created["guardian_profile_id"]
 
@@ -563,7 +620,7 @@ def test_siblings_share_guardian_but_other_dui_is_another_person(
         form = _with_guardian(_technical_form(first_names, birth_date), **guardian)
         return client.post(
             "/api/v1/admissions/applications", headers=headers,
-            json={"school_year": 2027, "form": form},
+            json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": form},
         ).json()
 
     first = enroll("Luis", "2010-01-01", dui="01234567-8")
@@ -590,7 +647,7 @@ def test_add_student_completes_missing_guardian(db_session, client, unique_suffi
     _, _, headers = _setup(db_session, unique_suffix)
     created = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2027, "form": _form()},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form()},
     ).json()
     # Ficha aprobada con alumno pero sin tutor (aprobada antes de este cambio).
     application = db_session.get(AdmissionApplication, created["id"])
@@ -660,7 +717,7 @@ def test_preview_reuses_existing_records_and_reports_clash(db_session, client, u
     # Hermana ya matriculada: misma madre, registrada sin correo.
     client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2027, "form": _with_guardian(_form(), dui="01234567-8"),
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _with_guardian(_form(), dui="01234567-8"),
               "school_use": {"file_number": "EXP-1"}},
     )
     sibling = _with_guardian(
@@ -683,7 +740,7 @@ def test_records_show_what_approval_created_or_linked(db_session, client, unique
     _, _, headers = _setup(db_session, unique_suffix)
     first = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2027, "form": _form()},
+        json={"school_year": 2027, "enrollment": _enr(headers, 2027), "form": _form()},
     ).json()
     records = first["records"]
     assert records["student"]["created"] is True
@@ -694,7 +751,7 @@ def test_records_show_what_approval_created_or_linked(db_session, client, unique
     # La misma alumna en una segunda ficha: los registros ya existían.
     second = client.post(
         "/api/v1/admissions/applications", headers=headers,
-        json={"school_year": 2028, "form": _form(entry_type="returning")},
+        json={"school_year": 2028, "enrollment": _enr(headers, 2028), "form": _form(entry_type="returning")},
     ).json()
     assert second["records"]["student"]["id"] == records["student"]["id"]
     assert second["records"]["student"]["created"] is False
@@ -703,3 +760,152 @@ def test_records_show_what_approval_created_or_linked(db_session, client, unique
     pending = _pending_public(client, headers, _technical_form())
     detail = client.get(f"/api/v1/admissions/applications/{pending}", headers=headers).json()
     assert detail["records"] is None
+
+
+# ---- Inscripción y pago de la matrícula ----
+
+
+def _billing_plan(client, headers, year_id, student_id) -> dict:
+    resp = client.get(
+        f"/api/v1/academic-years/{year_id}/students/{student_id}/payment-plan", headers=headers
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_internal_admission_enrolls_assigns_plan_and_charges_fee(
+    db_session, client, unique_suffix
+):
+    _, _, headers = _setup(db_session, unique_suffix)
+    year = _YEARS[headers["Authorization"]][2027]["year"]
+    created = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _form(), "enrollment": _enr(headers, section=1)},
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["school_use"]["assigned_section"] == "Primer año B"
+    record = body["records"]["enrollment"]
+    assert record["section_name"] == "B"
+    assert record["plan_name"] == "Matrícula y mensualidades 2027"
+    assert record["enrollment_fee"] == "65.00"
+    assert record["payment"]["method"] == "cash"
+    assert record["payment"]["amount_total"] == "65.00"
+    assert record["payment"]["change_given"] == "35.00"
+
+    # En Contabilidad: inscrito, con el plan y solo la matrícula pagada.
+    enrolled = client.get(
+        f"/api/v1/academic-years/{year.id}/enrolled-students", headers=headers
+    ).json()
+    assert [(s["id"], s["has_payment_plan"]) for s in enrolled] == [
+        (body["student_profile_id"], True)
+    ]
+    plan = _billing_plan(client, headers, year.id, body["student_profile_id"])
+    assert [i["status"] for i in plan["installments"]] == ["paid"] + ["pending"] * 11
+
+    # Anular el pago en Contabilidad no choca con la ficha: queda sin pago.
+    first = plan["installments"][0]["id"]
+    voided = client.delete(f"/api/v1/student-installments/{first}/payments", headers=headers)
+    assert voided.status_code == 200, voided.text
+    detail = client.get(f"/api/v1/admissions/applications/{body['id']}", headers=headers).json()
+    assert detail["records"]["enrollment"]["payment"] is None
+
+
+def test_approval_requires_valid_enrollment_and_payment(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    app_id = _pending_public(client, headers, _technical_form())
+    url = f"/api/v1/admissions/applications/{app_id}/approve"
+
+    assert client.post(url, headers=headers, json={}).status_code == 422
+    card = client.post(url, headers=headers, json={"enrollment": _enr(headers, method="card")})
+    assert card.status_code == 422
+    short = client.post(
+        url, headers=headers, json={"enrollment": _enr(headers, amount_tendered="60.00")}
+    )
+    assert short.status_code == 422
+    assert "65.00" in short.json()["error"]["message"]
+    # Sección de otro año lectivo.
+    wrong_year = _enr(headers)
+    wrong_year["section_id"] = _enr(headers, 2028)["section_id"]
+    assert client.post(url, headers=headers, json={"enrollment": wrong_year}).status_code == 422
+
+    detail = client.get(f"/api/v1/admissions/applications/{app_id}", headers=headers).json()
+    assert detail["status"] == "pending_review"
+    assert _students(client, headers) == []
+
+    ok = client.post(
+        url, headers=headers,
+        json={"enrollment": _enr(headers, method="card", authorization_number="AUT-123")},
+    )
+    assert ok.status_code == 200, ok.text
+    payment = ok.json()["records"]["enrollment"]["payment"]
+    assert payment["method"] == "card"
+    assert payment["authorization_number"] == "AUT-123"
+    assert payment["change_given"] is None
+
+
+def test_student_already_enrolled_keeps_section_and_is_not_charged_twice(
+    db_session, client, unique_suffix
+):
+    _, _, headers = _setup(db_session, unique_suffix)
+    first = client.post(
+        "/api/v1/admissions/applications", headers=headers,
+        json={"school_year": 2027, "form": _form(), "enrollment": _enr(headers)},
+    ).json()
+    # Segunda ficha de la misma alumna en el mismo año (p. ej. por el enlace).
+    app_id = _pending_public(client, headers, _form())
+    preview = client.post(
+        f"/api/v1/admissions/applications/{app_id}/approval-preview", headers=headers, json={}
+    ).json()
+    assert preview["student"]["current_section"] == "Primer año A"
+
+    url = f"/api/v1/admissions/applications/{app_id}/approve"
+    other_section = client.post(url, headers=headers, json={"enrollment": _enr(headers, section=1)})
+    assert other_section.status_code == 409
+    assert "Primer año A" in other_section.json()["error"]["message"]
+
+    same = client.post(url, headers=headers, json={"enrollment": _enr(headers)})
+    assert same.status_code == 200, same.text
+    # Misma inscripción y el mismo cobro: la matrícula ya estaba pagada.
+    assert same.json()["records"]["enrollment"]["payment"] == first["records"]["enrollment"]["payment"]
+    year = _YEARS[headers["Authorization"]][2027]["year"]
+    plan = _billing_plan(client, headers, year.id, first["student_profile_id"])
+    assert sum(1 for i in plan["installments"] if i["status"] == "paid") == 1
+
+
+def test_link_and_options_show_enrollment_fee(db_session, client, unique_suffix):
+    _, _, headers = _setup(db_session, unique_suffix)
+    options = client.get(
+        "/api/v1/admissions/enrollment-options", headers=headers, params={"school_year": 2027}
+    )
+    assert options.status_code == 200, options.text
+    body = options.json()
+    assert body["academic_year_label"] == "2027"
+    assert [s["name"] for s in body["sections"]] == ["A", "B"]
+    assert body["sections"][0]["grade_level_name"] == "Primer año"
+    [plan] = body["plans"]
+    assert body["default_plan_id"] == plan["id"]
+    assert plan["enrollment_fee"] == "65.00"
+    assert plan["enrollment_due_date"] == "2027-01-05"
+
+    none = client.get(
+        "/api/v1/admissions/enrollment-options", headers=headers, params={"school_year": 2030}
+    ).json()
+    assert none["academic_year_id"] is None and none["plans"] == []
+
+    link = client.post(
+        "/api/v1/admissions/links", headers=headers,
+        json={"label": "L", "school_year": 2027, "payment_plan_id": plan["id"]},
+    ).json()
+    assert link["payment_plan_name"] == "Matrícula y mensualidades 2027"
+    assert link["enrollment_fee"] == "65.00"
+    public = client.get(f"/public/admissions/{link['token']}").json()
+    assert public["enrollment_fee"] == "65.00"
+
+    # Un plan de otro año no se acepta en el enlace.
+    other_year_plan = str(_YEARS[headers["Authorization"]][2028]["plan"].id)
+    bad = client.post(
+        "/api/v1/admissions/links", headers=headers,
+        json={"label": "L", "school_year": 2027, "payment_plan_id": other_year_plan},
+    )
+    assert bad.status_code == 422

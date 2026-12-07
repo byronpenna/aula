@@ -13,7 +13,7 @@ from app.core.deps import (
 )
 from app.core.permissions import ADMISSIONS_MANAGE, ENROLLMENT_MANAGE
 from app.db.session import get_db
-from app.modules.admissions import catalog, service
+from app.modules.admissions import catalog, enrollment, service
 from app.modules.admissions.schemas import (
     AdmissionApprove,
     AdmissionForm,
@@ -31,6 +31,7 @@ from app.modules.admissions.schemas import (
     CatalogTrackCreate,
     CatalogTrackOut,
     CatalogTrackUpdate,
+    EnrollmentOptionsOut,
     InternalAdmissionCreate,
     PublicAdmissionCreated,
     PublicAdmissionLinkOut,
@@ -122,6 +123,17 @@ def update_program(
     return catalog.update_program(
         db, current, user.id, program_id, payload, request.state.request_id
     )
+
+
+@router.get("/enrollment-options", response_model=EnrollmentOptionsOut)
+def enrollment_options(
+    school_year: int = Query(ge=2000, le=2100),
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> dict:
+    """Secciones y planes de pago del año lectivo, para inscribir y cobrar la
+    matrícula al aprobar."""
+    return enrollment.options(db, current.school_id, school_year)
 
 
 @router.get("/links", response_model=list[AdmissionLinkOut])

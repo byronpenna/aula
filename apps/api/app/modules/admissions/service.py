@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentMembership
 from app.core.errors import ConflictError, NotFoundError
-from app.modules.admissions import catalog
+from app.modules.admissions import catalog, enrollment
 from app.modules.admissions.models import AdmissionApplication, AdmissionLink
 from app.modules.admissions.schemas import (
     AdmissionApprove,
@@ -52,7 +52,7 @@ def list_links(db: Session, current: CurrentMembership) -> list[dict]:
         .where(AdmissionLink.school_id == current.school_id)
         .order_by(AdmissionLink.created_at.desc())
     ).all()
-    return [_link_out(link, counts.get(link.id, 0)) for link in links]
+    return [_link_out(db, link, counts.get(link.id, 0)) for link in links]
 
 
 def create_link(
@@ -62,6 +62,10 @@ def create_link(
     payload: AdmissionLinkCreate,
     request_id: str | None,
 ) -> dict:
+    if payload.payment_plan_id is not None:
+        enrollment.validate_link_plan(
+            db, current.school_id, payload.school_year, payload.payment_plan_id
+        )
     link = AdmissionLink(
         school_id=current.school_id,
         token=secrets.token_urlsafe(24),
@@ -70,6 +74,7 @@ def create_link(
         expires_at=payload.expires_at,
         status="active",
         created_by_user_id=user_id,
+        payment_plan_id=payload.payment_plan_id,
     )
     db.add(link)
     db.flush()
@@ -77,7 +82,7 @@ def create_link(
         "label": link.label, "school_year": link.school_year,
     }, request_id)
     db.commit()
-    return _link_out(link, 0)
+    return _link_out(db, link, 0)
 
 
 def revoke_link(
@@ -96,11 +101,15 @@ def revoke_link(
     count = db.scalar(
         select(func.count()).where(AdmissionApplication.link_id == link.id)
     )
-    return _link_out(link, count or 0)
+    return _link_out(db, link, count or 0)
 
 
-def _link_out(link: AdmissionLink, submissions: int) -> dict:
+def _link_out(db: Session, link: AdmissionLink, submissions: int) -> dict:
+    plan, fee = enrollment.link_plan(db, link)
     return {
+        "payment_plan_id": plan.id if plan else None,
+        "payment_plan_name": plan.name if plan else None,
+        "enrollment_fee": fee,
         "id": link.id,
         "token": link.token,
         "label": link.label,
@@ -128,10 +137,12 @@ def _usable_link(db: Session, token: str) -> AdmissionLink:
 def get_public_link(db: Session, token: str) -> dict:
     link = _usable_link(db, token)
     school = db.get(School, link.school_id)
+    _, fee = enrollment.link_plan(db, link)
     return {
         "school_name": school.name if school else "",
         "school_year": link.school_year,
         "catalog": catalog.get_public_catalog(db, link.school_id),
+        "enrollment_fee": fee,
     }
 
 
@@ -188,6 +199,11 @@ def create_internal(
             birth_date=payload.form.student.birth_date,
             student_number=file_number,
         )
+    # Inscripción, plan y pago de la matrícula: obligatorios, validados antes de
+    # crear nada.
+    enrollment_plan = enrollment.plan_enrollment(
+        db, current.school_id, payload.school_year, student, payload.enrollment
+    )
     now = datetime.now(UTC)
     application = _create_application(
         db,
@@ -206,8 +222,16 @@ def create_internal(
            application.id, {"folio": application.folio}, request_id)
     if student is None and not file_number:
         student = _plan_student(db, current.school_id, application, application.school_use)
+        if student is not None:
+            # Se encontró por nombre y nacimiento: revalidar contra lo que ya tiene.
+            enrollment_plan = enrollment.plan_enrollment(
+                db, current.school_id, payload.school_year, student, payload.enrollment
+            )
     profile = _link_student(db, current, user_id, application, student, request_id)
     _link_guardian(db, current, user_id, application, profile, request_id)
+    enrollment.apply_enrollment(
+        db, current, user_id, application, profile, enrollment_plan, request_id
+    )
     db.commit()
     return application
 
@@ -298,6 +322,9 @@ def approve(
         else application.school_use
     )
     student = _plan_student(db, current.school_id, application, school_use)
+    enrollment_plan = enrollment.plan_enrollment(
+        db, current.school_id, application.school_year, student, payload.enrollment
+    )
     application.school_use = school_use
     application.status = "approved"
     application.reviewed_by_user_id = user_id
@@ -307,6 +334,9 @@ def approve(
            {"folio": application.folio}, request_id)
     profile = _link_student(db, current, user_id, application, student, request_id)
     _link_guardian(db, current, user_id, application, profile, request_id)
+    enrollment.apply_enrollment(
+        db, current, user_id, application, profile, enrollment_plan, request_id
+    )
     db.commit()
     return _detail(db, application)
 
@@ -396,7 +426,12 @@ def approval_preview(
     except ConflictError as error:
         existing, blocking_error = None, error.message
 
+    section_id, section_name = enrollment.current_section(
+        db, current.school_id, existing, application.school_year
+    )
     student = {
+        "current_section_id": section_id,
+        "current_section": section_name,
         "action": "link" if existing else "create",
         "id": existing.id if existing else None,
         "student_number": existing.student_number if existing else student_number,
@@ -510,7 +545,11 @@ def _records(db: Session, application: AdmissionApplication) -> dict | None:
             "email": tutor.email,
             "relationship": link.relationship_label if link else None,
         }
-    return {"student": student, "guardian": guardian}
+    return {
+        "student": student,
+        "guardian": guardian,
+        "enrollment": enrollment.record(db, application),
+    }
 
 
 # ---- Internos ----

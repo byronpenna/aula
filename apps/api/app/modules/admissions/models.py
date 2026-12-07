@@ -77,6 +77,16 @@ class AdmissionLink(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
+    # Plan de pagos cuya primera cuota (la matrícula) se le anuncia a la familia
+    # en la página pública. None: el plan por defecto del año (ver
+    # admissions/enrollment.py::default_plan).
+    payment_plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "payment_plans.id", name="fk_admission_links_payment_plan", ondelete="SET NULL"
+        ),
+        nullable=True,
+    )
 
 
 class AdmissionApplication(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
@@ -132,5 +142,29 @@ class AdmissionApplication(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base)
     guardian_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("guardian_profiles.id", name="fk_admission_applications_guardian"),
+        nullable=True,
+    )
+    # Inscripción en la sección del año, plan de pagos asignado y cobro de la
+    # cuota de matrícula (su primera cuota) hechos al aprobar la ficha. SET NULL:
+    # Contabilidad puede anular el pago o quitar el plan sin chocar con la ficha.
+    enrollment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "enrollments.id", name="fk_admission_applications_enrollment", ondelete="SET NULL"
+        ),
+        nullable=True,
+    )
+    student_payment_plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "student_payment_plans.id", name="fk_admission_applications_plan", ondelete="SET NULL"
+        ),
+        nullable=True,
+    )
+    payment_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "payment_transactions.id", name="fk_admission_applications_payment", ondelete="SET NULL"
+        ),
         nullable=True,
     )

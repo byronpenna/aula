@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { AdmissionFormFields, SchoolUseFields } from "../components/AdmissionFormFields";
+import { EnrollmentPaymentFields, useEnrollmentOptions } from "../components/AdmissionEnrollment";
+import { AdmissionFormFields, FormSection, SchoolUseFields } from "../components/AdmissionFormFields";
 import { AdmissionRecordsPanel, ApprovalPreviewPanel } from "../components/AdmissionRecords";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, LoadingState } from "../components/States";
@@ -12,13 +13,17 @@ import {
   STATUS_LABELS,
   admissionsApi,
   defaultSchoolYear,
+  emptyEnrollment,
   emptyForm,
   emptySchoolUse,
   folioLabel,
   formFromServer,
+  money,
   schoolUseFromServer,
+  validateEnrollment,
   validateForm,
   type AdmissionDetail,
+  type EnrollmentDraft,
   type ApprovalPreview,
   type AdmissionForm,
   type CatalogTrack,
@@ -45,9 +50,13 @@ export function AdmissionNewPage() {
     enrollment_date: new Date().toLocaleDateString("en-CA"),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [enrollment, setEnrollment] = useState<EnrollmentDraft>(emptyEnrollment);
+  const [enrollmentErrors, setEnrollmentErrors] = useState<Record<string, string>>({});
   const catalog = useAdmissionCatalog();
+  const options = useEnrollmentOptions(Number(schoolYear));
+  const fee = options.data?.plans.find((plan) => plan.id === enrollment.payment_plan_id)?.enrollment_fee;
   const save = useMutation({
-    mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse),
+    mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse, enrollment),
     onSuccess: async (created) => {
       await client.invalidateQueries({ queryKey: ["admissions"] });
       navigate(`/admin/matricula/${created.id}`, { replace: true, state: { created: true } });
@@ -57,8 +66,10 @@ export function AdmissionNewPage() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const found = validateForm(form, catalog.data);
+    const foundEnrollment = validateEnrollment(enrollment, options.data);
     setErrors(found);
-    if (Object.keys(found).length > 0) return focusFirstError();
+    setEnrollmentErrors(foundEnrollment);
+    if (Object.keys(found).length + Object.keys(foundEnrollment).length > 0) return focusFirstError();
     save.mutate();
   }
 
@@ -78,7 +89,12 @@ export function AdmissionNewPage() {
         </div>
         <label className="text-sm font-medium text-slate-800">
           Año lectivo
-          <input type="number" min={2000} max={2100} value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)}
+          <input type="number" min={2000} max={2100} value={schoolYear}
+            onChange={(event) => {
+              setSchoolYear(event.target.value);
+              // Secciones y planes son de cada año: se vuelven a elegir.
+              setEnrollment((current) => ({ ...current, section_id: "", payment_plan_id: "" }));
+            }}
             className="focus-ring mt-1 block min-h-11 w-28 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums" />
         </label>
       </header>
@@ -90,10 +106,21 @@ export function AdmissionNewPage() {
           disabled={save.isPending} />
       )}
       <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} />
+      <FormSection number="" title="Inscripción y pago de la matrícula"
+        description="Obligatorio: al guardar, el estudiante queda inscrito en la sección, con el plan de pagos asignado y la matrícula cobrada en Contabilidad.">
+        <div className="sm:col-span-2 lg:col-span-3">
+          {options.isLoading && <LoadingState />}
+          {options.error && <ErrorState error={options.error} />}
+          {options.data && (
+            <EnrollmentPaymentFields value={enrollment} onChange={setEnrollment} options={options.data}
+              errors={enrollmentErrors} disabled={save.isPending} />
+          )}
+        </div>
+      </FormSection>
 
-      {Object.keys(errors).length > 0 && (
+      {Object.keys(errors).length + Object.keys(enrollmentErrors).length > 0 && (
         <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          Faltan {Object.keys(errors).length} dato(s) obligatorio(s). Revise los campos marcados en rojo.
+          Faltan {Object.keys(errors).length + Object.keys(enrollmentErrors).length} dato(s) obligatorio(s). Revise los campos marcados en rojo.
         </p>
       )}
       {save.isError && <ErrorState error={save.error} />}
@@ -101,7 +128,7 @@ export function AdmissionNewPage() {
         <button type="button" className="admin-row-action" onClick={() => navigate("/admin/matricula")}>Cancelar</button>
         <button type="submit" disabled={save.isPending}
           className="focus-ring min-h-11 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-          {save.isPending ? "Guardando…" : "Guardar matrícula"}
+          {save.isPending ? "Guardando…" : fee ? `Guardar y cobrar ${money(fee)}` : "Guardar matrícula"}
         </button>
       </div>
     </form>
@@ -141,10 +168,14 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
+  const [enrollment, setEnrollment] = useState<EnrollmentDraft>(emptyEnrollment);
+  const [enrollmentErrors, setEnrollmentErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const editable = application.status !== "rejected";
   const pending = application.status === "pending_review";
+  const options = useEnrollmentOptions(pending ? application.school_year : Number.NaN);
+  const fee = options.data?.plans.find((plan) => plan.id === enrollment.payment_plan_id)?.enrollment_fee;
 
   async function refresh(updated: AdmissionDetail, text: string) {
     client.setQueryData(["admission", activeSchoolId, application.id], updated);
@@ -165,7 +196,7 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
   const approve = useMutation({
     mutationFn: async () => {
       if (dirty) await admissionsApi.update(application.id, form, schoolUse);
-      return admissionsApi.approve(application.id, schoolUse, notes);
+      return admissionsApi.approve(application.id, schoolUse, notes, enrollment);
     },
     onSuccess: (updated) => refresh(updated, "Matrícula aprobada."),
   });
@@ -242,6 +273,10 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
             estudiante (si ya existe, por ejemplo por un hermano, se reutiliza). El número de alumno será el
             número de expediente de la sección 09 o, si lo deja vacío, {application.school_year}-{folioLabel(application.folio)}.
           </p>
+          <p className="mt-1">
+            Para aprobar debe registrar el pago de la matrícula{fee ? ` (${money(fee)})` : ""}: el estudiante queda
+            inscrito en la sección que elija, con su plan de pagos y la matrícula cobrada en Contabilidad.
+          </p>
         </div>
       )}
       {application.reviewed_at && (
@@ -287,9 +322,35 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
               <ApprovalPreviewPanel
                 preview={preview}
                 busy={approve.isPending}
+                confirmLabel={fee ? `Cobrar ${money(fee)} y aprobar` : undefined}
                 onCancel={() => setPreview(null)}
-                onConfirm={() => approve.mutate()}
-              />
+                onConfirm={() => {
+                  const found = validateEnrollment(enrollment, options.data);
+                  setEnrollmentErrors(found);
+                  if (Object.keys(found).length > 0) return focusFirstError();
+                  approve.mutate();
+                }}
+              >
+                <section aria-labelledby="enrollment-payment" className="space-y-3 rounded-xl border border-brand-100 p-4">
+                  <div>
+                    <h3 id="enrollment-payment" className="font-display text-base font-semibold text-brand-900">
+                      Inscripción y pago de la matrícula
+                    </h3>
+                    <p className="text-sm text-slate-700">
+                      Obligatorio para aprobar. Registre el pago que hizo la familia.
+                    </p>
+                  </div>
+                  {options.isLoading && <LoadingState />}
+                  {options.error && <ErrorState error={options.error} />}
+                  {options.data && (
+                    <EnrollmentPaymentFields value={enrollment} onChange={setEnrollment} options={options.data}
+                      errors={enrollmentErrors} disabled={approve.isPending}
+                      lockedSection={preview.student.current_section_id && preview.student.current_section
+                        ? { id: preview.student.current_section_id, name: preview.student.current_section }
+                        : null} />
+                  )}
+                </section>
+              </ApprovalPreviewPanel>
             </div>
           ) : (
             <>
