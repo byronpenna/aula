@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field, create_model
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, anthropic_api_key, get_settings
 from app.core.deps import CurrentMembership, require_permission
 from app.core.errors import ApiError
 from app.core.permissions import ADMISSIONS_MANAGE
@@ -331,13 +331,14 @@ def _catalog_text(tracks: list[dict]) -> str:
 
 
 def read_page(settings: Settings, tracks: list[dict], image: OcrImage) -> tuple[OcrPage, str]:
-    if not settings.anthropic_api_key:
+    api_key = anthropic_api_key(settings)
+    if not api_key:
         raise OcrUnavailableError(
             "La lectura de fichas no está disponible: "
             "falta configurar la llave de la API de Claude."
         )
     try:
-        response = _client(settings.anthropic_api_key).beta.messages.parse(
+        response = _client(api_key).beta.messages.parse(
             model=settings.admission_ocr_model,
             max_tokens=MAX_OUTPUT_TOKENS,
             system=[

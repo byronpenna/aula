@@ -214,6 +214,31 @@ def _resolve_anthropic_secret(settings: Settings) -> Settings:
     return settings.model_copy(update={"anthropic_api_key": secret.get("api_key") or None})
 
 
+_ANTHROPIC_RETRY_SECONDS = 60.0
+_anthropic_checked_at = 0.0
+_anthropic_key: str | None = None
+
+
+def anthropic_api_key(settings: Settings) -> str | None:
+    """Llave de Anthropic vigente. `get_settings` se resuelve una vez por
+    instancia de Lambda: si el secreto estaba vacío al arrancar y luego se carga,
+    sin esto la instancia seguiría sin llave hasta reciclarse. Mientras falte,
+    vuelve a leer el secreto como mucho una vez por minuto."""
+    global _anthropic_checked_at, _anthropic_key
+    if settings.anthropic_api_key or not settings.anthropic_secret_arn:
+        return settings.anthropic_api_key
+    if _anthropic_key:
+        return _anthropic_key
+    import time
+
+    now = time.monotonic()
+    if now - _anthropic_checked_at < _ANTHROPIC_RETRY_SECONDS:
+        return None
+    _anthropic_checked_at = now
+    _anthropic_key = _resolve_anthropic_secret(settings).anthropic_api_key
+    return _anthropic_key
+
+
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()

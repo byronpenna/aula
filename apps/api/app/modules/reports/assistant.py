@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, anthropic_api_key, get_settings
 from app.core.deps import CurrentMembership
 from app.core.errors import ApiError
 from app.db.session import get_db
@@ -187,7 +187,8 @@ def build_report_context(db: Session, current: CurrentMembership, body: Assistan
 
 
 def _ask_claude(settings: Settings, context: dict, body: AssistantRequest) -> AssistantAnswer:
-    if not settings.anthropic_api_key:
+    api_key = anthropic_api_key(settings)
+    if not api_key:
         raise AssistantUnavailableError(
             "El asistente de IA no está configurado todavía (falta la llave de la API)."
         )
@@ -200,7 +201,7 @@ def _ask_claude(settings: Settings, context: dict, body: AssistantRequest) -> As
             messages.append({"role": "assistant", "content": turn.content})
     messages.append({"role": "user", "content": body.question})
     try:
-        response = _client(settings.anthropic_api_key).beta.messages.create(
+        response = _client(api_key).beta.messages.create(
             model=settings.report_assistant_model,
             max_tokens=MAX_OUTPUT_TOKENS,
             # Instrucciones fijas primero y el reporte después: en preguntas de
