@@ -199,19 +199,40 @@ def _resolve_google_secrets(settings: Settings) -> Settings:
     )
 
 
+_ANTHROPIC_SECRET_FIELDS = ("api_key", "ANTHROPIC_API_KEY", "anthropic_api_key", "apiKey", "key")
+
+
 def _resolve_anthropic_secret(settings: Settings) -> Settings:
-    """Resuelve la llave de la API de Anthropic (asistente de reportería) desde
-    Secrets Manager, igual patrón que `_resolve_wompi_secrets`. Con el secreto
-    en placeholder ("{}") la llave queda en None y el asistente responde 503."""
+    """Resuelve la llave de la API de Anthropic (asistente de reportería y
+    lectura de fichas) desde Secrets Manager, igual patrón que
+    `_resolve_wompi_secrets`. Acepta `{"api_key": "..."}` (el formato previsto),
+    el nombre de la variable de entorno como campo, o la llave en texto plano.
+    Con el secreto en placeholder ("{}") la llave queda en None y los endpoints
+    responden 503."""
     import json
+    import logging
 
     import boto3
 
     client = boto3.client("secretsmanager")
-    secret = json.loads(
-        client.get_secret_value(SecretId=settings.anthropic_secret_arn)["SecretString"]
-    )
-    return settings.model_copy(update={"anthropic_api_key": secret.get("api_key") or None})
+    response = client.get_secret_value(SecretId=settings.anthropic_secret_arn)
+    raw = (response.get("SecretString") or "").strip()
+    try:
+        secret = json.loads(raw)
+    except ValueError:
+        secret = raw
+    if isinstance(secret, dict):
+        key = next(
+            (str(secret[f]).strip() for f in _ANTHROPIC_SECRET_FIELDS if secret.get(f)), None
+        )
+        if not key:
+            # Solo los nombres de los campos, nunca los valores.
+            logging.getLogger("aula.api.config").warning(
+                "Secreto de Anthropic sin llave; campos presentes: %s", sorted(secret)
+            )
+    else:
+        key = str(secret).strip() or None
+    return settings.model_copy(update={"anthropic_api_key": key})
 
 
 _ANTHROPIC_RETRY_SECONDS = 60.0
