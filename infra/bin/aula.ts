@@ -54,10 +54,13 @@ const identity = new IdentityStack(app, `${prefix}-Identity`, {
   callbackUrls: [
     "https://admin.colegiocoronelfranciscolinares.com/callback",
     "https://main.dy880wnmeoiy1.amplifyapp.com/callback",
+    // Desarrollo local (npm run dev en apps/web) contra Cognito y la API de dev.
+    "http://localhost:5173/callback",
   ],
   logoutUrls: [
     "https://admin.colegiocoronelfranciscolinares.com/",
     "https://main.dy880wnmeoiy1.amplifyapp.com/",
+    "http://localhost:5173/",
   ],
 });
 
@@ -81,9 +84,11 @@ const api = new ApiStack(app, `${prefix}-Api`, {
   environmentName,
   // Dominio real del frontend en Amplify Hosting (docs/adr/0002-frontend-amplify.md).
   // Actualizar aquí y redeployar si se agrega un dominio propio más adelante.
+  // localhost va al final: APP_BASE_URL (links de los correos) usa el primero.
   allowedOrigins: [
     "https://admin.colegiocoronelfranciscolinares.com",
     "https://main.dy880wnmeoiy1.amplifyapp.com",
+    "http://localhost:5173",
   ],
   // Remitente de invitaciones (identity/mailer.py). El dominio está verificado
   // en SES (us-east-1) con Easy DKIM; los CNAME de DKIM y el TXT de DMARC viven

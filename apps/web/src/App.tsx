@@ -1,10 +1,9 @@
 import { PaymentGatewaysPage } from "./routes/PaymentGatewaysPage";
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { LoginPage } from "./routes/LoginPage";
-import { CallbackPage } from "./routes/CallbackPage";
 import { AppShell } from "./routes/AppShell";
 import { MessagesPage } from "./routes/MessagesPage";
 import { NotificationsPage } from "./routes/NotificationsPage";
@@ -56,7 +55,8 @@ function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/callback" element={<CallbackPage />} />
+            {/* Antiguo retorno del Hosted UI de Cognito; el login ahora es propio. */}
+            <Route path="/callback" element={<Navigate to="/login" replace />} />
             {/* Pública, sin sesión: formulario de matrícula que el colegio envía
                 a las familias (queda pendiente de revisión al enviarse). */}
             <Route path="/matricula/:token" element={<PublicAdmissionPage />} />

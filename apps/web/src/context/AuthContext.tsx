@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiClient } from "../lib/apiClient";
 import {
-  completeCognitoSignIn,
-  getCognitoUser,
+  cognitoConfirm,
+  cognitoSignIn,
+  cognitoSignOut,
+  getCognitoSession,
   isCognitoConfigured,
-  signInWithCognito,
-  signOutOfCognito,
+  type CognitoStep,
 } from "../lib/cognitoAuth";
 import { hasValidSession, useSessionStore } from "../lib/session";
 import type { Me } from "../lib/types";
@@ -26,8 +27,10 @@ interface AuthState {
   isInitializing: boolean;
   authMode: AuthMode;
   loginLocal: (username: string, password: string) => Promise<void>;
-  loginWithCognito: () => Promise<void>;
-  completeCognitoCallback: () => Promise<void>;
+  /** Inicia sesión en Cognito; si el paso es "done" la sesión ya quedó lista. */
+  loginWithCognito: (username: string, password: string) => Promise<CognitoStep>;
+  /** Responde el paso pendiente (contraseña nueva o código MFA). */
+  confirmCognitoStep: (response: string) => Promise<CognitoStep>;
   logout: () => void;
   setActiveSchoolId: (schoolId: string) => void;
   refreshMe: () => Promise<void>;
@@ -55,17 +58,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Al recargar la página, el estado de React se pierde; rehidrata la sesión
-    // desde sessionStorage (vía `lib/session.ts`, o la sesión OIDC de
+    // desde sessionStorage (vía `lib/session.ts`, o los tokens de Amplify de
     // `lib/cognitoAuth.ts` en modo Cognito) si sigue vigente.
     (async () => {
       try {
         if (authMode === "cognito") {
-          const user = await getCognitoUser();
-          if (user) {
-            useSessionStore
-              .getState()
-              .setSession(user.access_token, user.expires_at ? user.expires_at * 1000 : null);
+          const session = await getCognitoSession();
+          if (session) {
+            useSessionStore.getState().setSession(session.accessToken, session.expiresAt);
             await refreshMe();
+          } else {
+            useSessionStore.getState().clear();
           }
         } else if (hasValidSession()) {
           await refreshMe();
@@ -100,16 +103,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refreshMe();
   }
 
-  async function loginWithCognito() {
-    await signInWithCognito();
+  // Cuando Cognito termina (paso "done"), guarda el access token y carga /me.
+  async function finishCognitoStep(step: CognitoStep): Promise<CognitoStep> {
+    if (step.kind !== "done") return step;
+    const session = await getCognitoSession();
+    if (!session) throw new Error("Cognito no devolvió tokens.");
+    useSessionStore.getState().setSession(session.accessToken, session.expiresAt);
+    await refreshMe();
+    return step;
   }
 
-  async function completeCognitoCallback() {
-    const user = await completeCognitoSignIn();
-    useSessionStore
-      .getState()
-      .setSession(user.access_token, user.expires_at ? user.expires_at * 1000 : null);
-    await refreshMe();
+  async function loginWithCognito(username: string, password: string) {
+    return finishCognitoStep(await cognitoSignIn(username, password));
+  }
+
+  async function confirmCognitoStep(response: string) {
+    return finishCognitoStep(await cognitoConfirm(response));
   }
 
   function logout() {
@@ -117,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMe(null);
     setActiveSchoolIdState(null);
     if (authMode === "cognito") {
-      void signOutOfCognito();
+      void cognitoSignOut();
     }
   }
 
@@ -135,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authMode,
       loginLocal,
       loginWithCognito,
-      completeCognitoCallback,
+      confirmCognitoStep,
       logout,
       setActiveSchoolId,
       refreshMe,

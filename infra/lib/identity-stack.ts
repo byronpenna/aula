@@ -1,5 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 
 export interface IdentityStackProps extends cdk.StackProps {
@@ -65,6 +67,39 @@ export class IdentityStack extends cdk.Stack {
       identifier: "school-api",
       scopes: [accessScope],
     });
+
+    // apps/web inicia sesión con formulario propio (SRP vía Amplify, sin Hosted
+    // UI). Los access tokens de InitiateAuth solo traen el scope
+    // `aws.cognito.signin.user.admin`, pero la API exige `school-api/access`
+    // (core/security.py), así que este trigger se lo agrega. La personalización del
+    // access token requiere el evento V2_0 y el plan Essentials del User Pool. Los
+    // tokens del Hosted UI (public_web) ya lo traen y no se tocan.
+    const preTokenGeneration = new lambda.Function(this, "PreTokenGenerationFunction", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: "index.handler",
+      timeout: cdk.Duration.seconds(5),
+      memorySize: 128,
+      logRetention: logs.RetentionDays.ONE_MONTH,
+      code: lambda.Code.fromInline(`
+const API_SCOPE = "school-api/access";
+exports.handler = async (event) => {
+  const requested = (event.request && event.request.scopes) || [];
+  if (!requested.includes(API_SCOPE)) {
+    event.response = {
+      claimsAndScopeOverrideDetails: {
+        accessTokenGeneration: { scopesToAdd: [API_SCOPE] },
+      },
+    };
+  }
+  return event;
+};
+`),
+    });
+    this.userPool.addTrigger(
+      cognito.UserPoolOperation.PRE_TOKEN_GENERATION_CONFIG,
+      preTokenGeneration,
+      cognito.LambdaVersion.V2_0,
+    );
 
     this.userPoolClient = this.userPool.addClient("SpaClient", {
       generateSecret: false, // Cliente público de SPA (sección 6).
