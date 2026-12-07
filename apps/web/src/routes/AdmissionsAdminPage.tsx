@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { AdmissionCatalogPanel } from "../components/AdmissionCatalogPanel";
+import { useEnrollmentOptions } from "../components/AdmissionEnrollment";
 import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
 import { CopyButton } from "../components/CopyButton";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
@@ -15,6 +16,7 @@ import {
   admissionsApi,
   defaultSchoolYear,
   folioLabel,
+  money,
   publicAdmissionUrl,
   type AdmissionLink,
   type ApplicationStatus,
@@ -191,6 +193,11 @@ function LinksPanel() {
   const [label, setLabel] = useState("");
   const [schoolYear, setSchoolYear] = useState(String(defaultSchoolYear()));
   const [expiresOn, setExpiresOn] = useState("");
+  // "": el plan por defecto del año (el que trae la matrícula).
+  const [planId, setPlanId] = useState("");
+  const options = useEnrollmentOptions(Number(schoolYear));
+  const plans = options.data?.plans ?? [];
+  const defaultPlan = plans.find((plan) => plan.id === options.data?.default_plan_id);
   const [justCreated, setJustCreated] = useState<AdmissionLink | null>(null);
 
   const create = useMutation({
@@ -200,11 +207,13 @@ function LinksPanel() {
         Number(schoolYear),
         // Vence al final del día indicado, hora local.
         expiresOn ? new Date(`${expiresOn}T23:59:59`).toISOString() : null,
+        planId || null,
       ),
     onSuccess: async (link) => {
       setJustCreated(link);
       setLabel("");
       setExpiresOn("");
+      setPlanId("");
       await client.invalidateQueries({ queryKey: key });
     },
   });
@@ -231,7 +240,8 @@ function LinksPanel() {
         </label>
         <label className="text-sm font-medium text-slate-800">
           Año lectivo
-          <input type="number" value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)}
+          <input type="number" value={schoolYear}
+            onChange={(event) => { setSchoolYear(event.target.value); setPlanId(""); }}
             min={2000} max={2100} required
             className="focus-ring mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm tabular-nums" />
         </label>
@@ -239,6 +249,24 @@ function LinksPanel() {
           Vence el (opcional)
           <input type="date" value={expiresOn} onChange={(event) => setExpiresOn(event.target.value)}
             className="focus-ring mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+        </label>
+        <label className="text-sm font-medium text-slate-800 sm:col-span-3">
+          Matrícula que verá la familia
+          <select value={planId} onChange={(event) => setPlanId(event.target.value)}
+            disabled={plans.length === 0}
+            className="focus-ring mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+            <option value="">
+              {defaultPlan
+                ? `${defaultPlan.name}: ${money(defaultPlan.enrollment_fee)} (por defecto)`
+                : `Sin plan de pagos para ${schoolYear}`}
+            </option>
+            {plans.filter((plan) => plan.id !== defaultPlan?.id).map((plan) => (
+              <option key={plan.id} value={plan.id}>{plan.name}: {money(plan.enrollment_fee)}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-slate-600">
+            El formulario le avisa a la familia que debe cancelar este monto para que se apruebe la matrícula.
+          </span>
         </label>
         <button type="submit" disabled={!label.trim() || create.isPending}
           className="focus-ring min-h-11 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
@@ -275,6 +303,7 @@ function LinksPanel() {
                     <p className="font-semibold text-brand-900">{link.label}</p>
                     <p className="text-sm text-slate-600">
                       Año {link.school_year} · {link.submissions} solicitud(es) recibida(s)
+                      {link.enrollment_fee && ` · Matrícula ${money(link.enrollment_fee)}`}
                       {link.expires_at && ` · ${expired ? "Venció" : "Vence"} el ${dateFormat.format(new Date(link.expires_at))}`}
                     </p>
                   </div>

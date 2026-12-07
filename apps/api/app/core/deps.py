@@ -99,3 +99,16 @@ def require_permission(permission_code: str):
         return current
 
     return _dependency
+
+
+def require_any_permission(*permission_codes: str):
+    """Como `require_permission`, pero basta con tener uno de los permisos."""
+
+    def _dependency(
+        current: CurrentMembership = Depends(get_current_membership),
+    ) -> CurrentMembership:
+        if not current.permission_codes.intersection(permission_codes):
+            raise ForbiddenError(f"Falta uno de los permisos: {', '.join(permission_codes)}.")
+        return current
+
+    return _dependency

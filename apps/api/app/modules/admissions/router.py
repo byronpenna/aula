@@ -5,16 +5,23 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.deps import CurrentMembership, get_current_user, require_permission
-from app.core.permissions import ADMISSIONS_MANAGE
+from app.core.deps import (
+    CurrentMembership,
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
+from app.core.permissions import ADMISSIONS_MANAGE, ENROLLMENT_MANAGE
 from app.db.session import get_db
-from app.modules.admissions import catalog, service
+from app.modules.admissions import catalog, enrollment, service
 from app.modules.admissions.schemas import (
     AdmissionApprove,
     AdmissionForm,
     AdmissionLinkCreate,
     AdmissionLinkOut,
     AdmissionOut,
+    AdmissionPreview,
+    AdmissionPreviewOut,
     AdmissionReject,
     AdmissionSummaryOut,
     AdmissionUpdate,
@@ -24,6 +31,7 @@ from app.modules.admissions.schemas import (
     CatalogTrackCreate,
     CatalogTrackOut,
     CatalogTrackUpdate,
+    EnrollmentOptionsOut,
     InternalAdmissionCreate,
     PublicAdmissionCreated,
     PublicAdmissionLinkOut,
@@ -57,7 +65,11 @@ def public_submit(token: str, payload: AdmissionForm, db: Session = Depends(get_
 @router.get("/catalog", response_model=list[CatalogTrackOut])
 def get_catalog(
     db: Session = Depends(get_db),
-    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+    # También con enrollment:manage: Administración > Alumnos lo usa para asignar
+    # el bachillerato y la especialidad de cada alumno.
+    current: CurrentMembership = Depends(
+        require_any_permission(ADMISSIONS_MANAGE, ENROLLMENT_MANAGE)
+    ),
 ) -> list[dict]:
     return catalog.get_catalog(db, current.school_id)
 
@@ -111,6 +123,17 @@ def update_program(
     return catalog.update_program(
         db, current, user.id, program_id, payload, request.state.request_id
     )
+
+
+@router.get("/enrollment-options", response_model=EnrollmentOptionsOut)
+def enrollment_options(
+    school_year: int = Query(ge=2000, le=2100),
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> dict:
+    """Secciones y planes de pago del año lectivo, para inscribir y cobrar la
+    matrícula al aprobar."""
+    return enrollment.options(db, current.school_id, school_year)
 
 
 @router.get("/links", response_model=list[AdmissionLinkOut])
@@ -211,3 +234,27 @@ def reject(
     current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
 ) -> dict:
     return service.reject(db, current, user.id, application_id, payload, request.state.request_id)
+
+
+@router.post("/applications/{application_id}/student", response_model=AdmissionOut)
+def add_student(
+    application_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> dict:
+    return service.add_student(db, current, user.id, application_id, request.state.request_id)
+
+
+@router.post(
+    "/applications/{application_id}/approval-preview", response_model=AdmissionPreviewOut
+)
+def approval_preview(
+    application_id: uuid.UUID,
+    payload: AdmissionPreview,
+    db: Session = Depends(get_db),
+    current: CurrentMembership = Depends(require_permission(ADMISSIONS_MANAGE)),
+) -> dict:
+    """Solo lectura (POST porque recibe el formulario en pantalla)."""
+    return service.approval_preview(db, current, application_id, payload)

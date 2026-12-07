@@ -38,7 +38,7 @@ export function FormSection({ number, title, children, description }: {
   return (
     <section className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm shadow-brand-900/5 sm:p-6">
       <h2 className="flex items-baseline gap-3 border-b border-brand-100 pb-3 font-display text-lg font-semibold text-brand-900">
-        <span className="text-sm font-bold tabular-nums text-brand-600">{number}</span>
+        {number && <span className="text-sm font-bold tabular-nums text-brand-600">{number}</span>}
         {title}
       </h2>
       {description && <p className="mt-3 text-sm text-slate-600">{description}</p>}
@@ -443,7 +443,13 @@ export function SchoolUseFields({ value, onChange, disabled }: {
     <FormSection number="09" title="Uso exclusivo del colegio">
       <TextField ctx={ctx} path="enrollment_date" label="Fecha de matrícula" type="date" />
       <TextField ctx={ctx} path="file_number" label="Número de expediente" />
-      <TextField ctx={ctx} path="assigned_section" label="Sección asignada" />
+      {value.assigned_section && (
+        // Se asigna al aprobar, con la sección real del año (ver "Inscripción y pago").
+        <div>
+          <p className="text-sm font-medium text-slate-800">Sección asignada</p>
+          <p className="mt-1 flex min-h-11 items-center text-sm font-medium text-slate-900">{value.assigned_section}</p>
+        </div>
+      )}
       <Choice ctx={ctx} path="shift" legend="Turno" options={[["Matutino", "Matutino"], ["Vespertino", "Vespertino"]]} />
       <Choice ctx={ctx} path="documentation" legend="Documentación" wide
         options={[["complete", "Completa"], ["pending", "Con pendientes"]]} />

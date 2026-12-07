@@ -132,6 +132,13 @@ class StudentProfile(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):
     photo_file_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("files.id"), nullable=True
     )
+    # Bachillerato que cursa: códigos del catálogo de matrícula del colegio
+    # (admissions.models.AdmissionTrack / AdmissionProgram), sin FK por la misma
+    # razón que en la ficha de matrícula: una opción desactivada después no debe
+    # borrar lo que el alumno cursa. `program_code` es el diplomado o la
+    # especialidad, None cuando el tipo de bachillerato no tiene opciones.
+    track_code: Mapped[str | None] = mapped_column(nullable=True)
+    program_code: Mapped[str | None] = mapped_column(nullable=True)
 
 
 class GuardianProfile(UUIDPKMixin, TimestampMixin, SchoolScopedMixin, Base):

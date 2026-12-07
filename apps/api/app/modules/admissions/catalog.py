@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -188,6 +189,46 @@ def validate_academic(
         )
     if not program.active and not (keeps_track and academic.program == previous_program):
         raise UnprocessableError("La opción seleccionada ya no está disponible.")
+
+
+def validate_student_choice(
+    db: Session,
+    school_id: uuid.UUID,
+    track: str | None,
+    program: str | None,
+    *,
+    previous_track: str | None = None,
+    previous_program: str | None = None,
+) -> None:
+    """Misma regla que `validate_academic`, para el bachillerato que se asigna a un
+    alumno desde Administración > Alumnos. Sin tipo de bachillerato no se admite
+    una opción suelta."""
+    if track is None:
+        if program is not None:
+            raise UnprocessableError("Seleccione primero el tipo de bachillerato.")
+        return
+    validate_academic(
+        db,
+        school_id,
+        SimpleNamespace(track=track, program=program),
+        previous_track=previous_track,
+        previous_program=previous_program,
+    )
+
+
+def names_by_code(
+    db: Session, school_id: uuid.UUID
+) -> tuple[dict[str, tuple[str, str | None]], dict[str, str]]:
+    """({código de tipo: (nombre, option_label)}, {código de opción: nombre}) del
+    catálogo del colegio, incluido lo desactivado: lo usa la lista de alumnos para
+    mostrar el bachillerato sin depender de si la opción sigue vigente."""
+    tracks: dict[str, tuple[str, str | None]] = {}
+    programs: dict[str, str] = {}
+    for track, track_programs in _load(db, school_id):
+        tracks[track.code] = (track.name, track.option_label)
+        for program in track_programs:
+            programs[program.code] = program.name
+    return tracks, programs
 
 
 # ---- Configuración (Administración > Matrícula > Bachilleratos) ----

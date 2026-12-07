@@ -376,10 +376,166 @@ export interface AdmissionSummary {
   reviewed_at: string | null;
 }
 
+export interface RecordStudent {
+  id: string;
+  created: boolean;
+  student_number: string;
+  full_name: string;
+  birth_date: string | null;
+  track_name: string | null;
+  option_label: string | null;
+  program_name: string | null;
+}
+
+export interface RecordGuardian {
+  id: string;
+  created: boolean;
+  full_name: string;
+  phone: string | null;
+  national_id: string | null;
+  email: string | null;
+  relationship: string | null;
+}
+
+// ---- Inscripción y pago de la matrícula ----
+
+export type PaymentMethod = "cash" | "card";
+
+/** Datos que se capturan al aprobar: sección, plan de pagos y cobro de la matrícula. */
+export interface EnrollmentDraft {
+  section_id: string;
+  payment_plan_id: string;
+  method: PaymentMethod;
+  amount_tendered: string;
+  authorization_number: string;
+  paid_at: string;
+}
+
+export function emptyEnrollment(): EnrollmentDraft {
+  return {
+    section_id: "",
+    payment_plan_id: "",
+    method: "cash",
+    amount_tendered: "",
+    authorization_number: "",
+    paid_at: new Date().toLocaleDateString("en-CA"),
+  };
+}
+
+export interface EnrollmentPlanOption {
+  id: string;
+  name: string;
+  total_amount: string;
+  installments: number;
+  enrollment_fee: string;
+  enrollment_due_date: string;
+}
+
+export interface EnrollmentOptions {
+  school_year: number;
+  academic_year_id: string | null;
+  academic_year_label: string | null;
+  year_open: boolean;
+  sections: { id: string; name: string; grade_level_name: string | null }[];
+  plans: EnrollmentPlanOption[];
+  default_plan_id: string | null;
+}
+
+/** Errores por campo; vacío si se puede enviar. */
+export function validateEnrollment(
+  value: EnrollmentDraft,
+  options: EnrollmentOptions | undefined,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!value.section_id) errors.section_id = "Elija la sección.";
+  const plan = options?.plans.find((p) => p.id === value.payment_plan_id);
+  if (!plan) errors.payment_plan_id = "Elija el plan de pagos.";
+  if (value.method === "card" && !value.authorization_number.trim()) {
+    errors.authorization_number = "Anote el número de autorización del voucher.";
+  }
+  if (value.method === "cash") {
+    const tendered = Number(value.amount_tendered);
+    if (!value.amount_tendered.trim() || Number.isNaN(tendered)) {
+      errors.amount_tendered = "Anote con cuánto pagó.";
+    } else if (plan && tendered < Number(plan.enrollment_fee)) {
+      errors.amount_tendered = `Es menos que la matrícula (${money(plan.enrollment_fee)}).`;
+    }
+  }
+  return errors;
+}
+
+export function enrollmentToPayload(value: EnrollmentDraft) {
+  return {
+    section_id: value.section_id,
+    payment_plan_id: value.payment_plan_id,
+    payment: {
+      method: value.method,
+      amount_tendered: value.method === "cash" ? value.amount_tendered.trim() : null,
+      authorization_number: value.method === "card" ? value.authorization_number.trim() : null,
+      paid_at: value.paid_at || null,
+    },
+  };
+}
+
+const moneyFormat = new Intl.NumberFormat("es-SV", { style: "currency", currency: "USD" });
+
+export function money(value: string | number | null | undefined) {
+  return value === null || value === undefined || value === "" ? "" : moneyFormat.format(Number(value));
+}
+
+export interface RecordEnrollment {
+  academic_year_label: string | null;
+  section_name: string | null;
+  grade_level_name: string | null;
+  plan_name: string | null;
+  enrollment_fee: string | null;
+  enrollment_due_date: string | null;
+  payment: {
+    method: PaymentMethod;
+    amount_total: string;
+    amount_tendered: string | null;
+    change_given: string | null;
+    authorization_number: string | null;
+    paid_at: string;
+  } | null;
+}
+
+/** Vista previa de lo que hará la aprobación (no escribe nada). */
+export interface ApprovalPreview {
+  student: Omit<RecordStudent, "id" | "created"> & {
+    action: "create" | "link";
+    id: string | null;
+    /** Sección donde ya está inscrito ese año (alumno existente). */
+    current_section_id: string | null;
+    current_section: string | null;
+  };
+  guardian:
+    | (Omit<RecordGuardian, "id" | "created" | "relationship"> & {
+        action: "create" | "reuse";
+        id: string | null;
+        relationship: string;
+        fills: string[];
+        link_exists: boolean;
+      })
+    | null;
+  blocking_error: string | null;
+}
+
 export interface AdmissionDetail extends AdmissionSummary {
   form: Record<string, unknown>;
   school_use: Record<string, unknown>;
   link_label: string | null;
+  /** Alumno de Administración > Alumnos creado o vinculado al aprobar. */
+  student_profile_id: string | null;
+  /** Tutor (representante de la sección 06) creado o vinculado al aprobar. */
+  guardian_profile_id: string | null;
+  /** Registros que dejó la aprobación; null mientras no está aprobada. */
+  records: {
+    student: RecordStudent | null;
+    guardian: RecordGuardian | null;
+    /** Inscripción, plan de pagos y cobro de la matrícula. */
+    enrollment: RecordEnrollment | null;
+  } | null;
   created_by_name: string | null;
   reviewed_by_name: string | null;
   review_notes: string | null;
@@ -394,6 +550,10 @@ export interface AdmissionLink {
   status: "active" | "revoked";
   created_at: string;
   submissions: number;
+  payment_plan_id: string | null;
+  payment_plan_name: string | null;
+  /** Cuota de matrícula que se le anuncia a la familia. */
+  enrollment_fee: string | null;
 }
 
 export function folioLabel(folio: number) {
@@ -427,7 +587,12 @@ function toApiError(error: any): never {
 
 export async function fetchPublicLink(token: string) {
   try {
-    return (await publicClient.get<{ school_name: string; school_year: number; catalog: CatalogTrack[] }>(
+    return (await publicClient.get<{
+      school_name: string;
+      school_year: number;
+      catalog: CatalogTrack[];
+      enrollment_fee: string | null;
+    }>(
       `/public/admissions/${encodeURIComponent(token)}`,
     )).data;
   } catch (error) {
@@ -451,30 +616,54 @@ export const admissionsApi = {
     (await apiClient.get<AdmissionSummary[]>("/admissions/applications", { params })).data,
   get: async (id: string) =>
     (await apiClient.get<AdmissionDetail>(`/admissions/applications/${id}`)).data,
-  createInternal: async (schoolYear: number, form: AdmissionForm, schoolUse: SchoolUse) =>
+  createInternal: async (
+    schoolYear: number,
+    form: AdmissionForm,
+    schoolUse: SchoolUse,
+    enrollment: EnrollmentDraft,
+  ) =>
     (await apiClient.post<AdmissionDetail>("/admissions/applications", {
       school_year: schoolYear,
       form: toPayload(form),
       school_use: schoolUseToPayload(schoolUse),
+      enrollment: enrollmentToPayload(enrollment),
     })).data,
   update: async (id: string, form: AdmissionForm, schoolUse: SchoolUse) =>
     (await apiClient.put<AdmissionDetail>(`/admissions/applications/${id}`, {
       form: toPayload(form),
       school_use: schoolUseToPayload(schoolUse),
     })).data,
-  approve: async (id: string, schoolUse: SchoolUse, notes: string) =>
+  approve: async (id: string, schoolUse: SchoolUse, notes: string, enrollment: EnrollmentDraft) =>
     (await apiClient.post<AdmissionDetail>(`/admissions/applications/${id}/approve`, {
       school_use: schoolUseToPayload(schoolUse),
       notes: notes.trim() || null,
+      enrollment: enrollmentToPayload(enrollment),
     })).data,
+  enrollmentOptions: async (schoolYear: number) =>
+    (await apiClient.get<EnrollmentOptions>("/admissions/enrollment-options", {
+      params: { school_year: schoolYear },
+    })).data,
+  approvalPreview: async (id: string, form: AdmissionForm, schoolUse: SchoolUse) =>
+    (await apiClient.post<ApprovalPreview>(`/admissions/applications/${id}/approval-preview`, {
+      form: toPayload(form),
+      school_use: schoolUseToPayload(schoolUse),
+    })).data,
+  addStudent: async (id: string) =>
+    (await apiClient.post<AdmissionDetail>(`/admissions/applications/${id}/student`)).data,
   reject: async (id: string, notes: string) =>
     (await apiClient.post<AdmissionDetail>(`/admissions/applications/${id}/reject`, { notes })).data,
   links: async () => (await apiClient.get<AdmissionLink[]>("/admissions/links")).data,
-  createLink: async (label: string, schoolYear: number, expiresAt: string | null) =>
+  createLink: async (
+    label: string,
+    schoolYear: number,
+    expiresAt: string | null,
+    paymentPlanId: string | null = null,
+  ) =>
     (await apiClient.post<AdmissionLink>("/admissions/links", {
       label,
       school_year: schoolYear,
       expires_at: expiresAt,
+      payment_plan_id: paymentPlanId,
     })).data,
   revokeLink: async (id: string) =>
     (await apiClient.post<AdmissionLink>(`/admissions/links/${id}/revoke`)).data,

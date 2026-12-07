@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { AdmissionFormFields, SchoolUseFields } from "../components/AdmissionFormFields";
+import { EnrollmentPaymentFields, useEnrollmentOptions } from "../components/AdmissionEnrollment";
+import { AdmissionFormFields, FormSection, SchoolUseFields } from "../components/AdmissionFormFields";
+import { AdmissionRecordsPanel, ApprovalPreviewPanel } from "../components/AdmissionRecords";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, LoadingState } from "../components/States";
 import { useAdmissionCatalog } from "../lib/useAdmissionCatalog";
@@ -11,13 +13,18 @@ import {
   STATUS_LABELS,
   admissionsApi,
   defaultSchoolYear,
+  emptyEnrollment,
   emptyForm,
   emptySchoolUse,
   folioLabel,
   formFromServer,
+  money,
   schoolUseFromServer,
+  validateEnrollment,
   validateForm,
   type AdmissionDetail,
+  type EnrollmentDraft,
+  type ApprovalPreview,
   type AdmissionForm,
   type CatalogTrack,
   type SchoolUse,
@@ -43,9 +50,13 @@ export function AdmissionNewPage() {
     enrollment_date: new Date().toLocaleDateString("en-CA"),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [enrollment, setEnrollment] = useState<EnrollmentDraft>(emptyEnrollment);
+  const [enrollmentErrors, setEnrollmentErrors] = useState<Record<string, string>>({});
   const catalog = useAdmissionCatalog();
+  const options = useEnrollmentOptions(Number(schoolYear));
+  const fee = options.data?.plans.find((plan) => plan.id === enrollment.payment_plan_id)?.enrollment_fee;
   const save = useMutation({
-    mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse),
+    mutationFn: () => admissionsApi.createInternal(Number(schoolYear), form, schoolUse, enrollment),
     onSuccess: async (created) => {
       await client.invalidateQueries({ queryKey: ["admissions"] });
       navigate(`/admin/matricula/${created.id}`, { replace: true, state: { created: true } });
@@ -55,8 +66,10 @@ export function AdmissionNewPage() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const found = validateForm(form, catalog.data);
+    const foundEnrollment = validateEnrollment(enrollment, options.data);
     setErrors(found);
-    if (Object.keys(found).length > 0) return focusFirstError();
+    setEnrollmentErrors(foundEnrollment);
+    if (Object.keys(found).length + Object.keys(foundEnrollment).length > 0) return focusFirstError();
     save.mutate();
   }
 
@@ -76,7 +89,12 @@ export function AdmissionNewPage() {
         </div>
         <label className="text-sm font-medium text-slate-800">
           Año lectivo
-          <input type="number" min={2000} max={2100} value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)}
+          <input type="number" min={2000} max={2100} value={schoolYear}
+            onChange={(event) => {
+              setSchoolYear(event.target.value);
+              // Secciones y planes son de cada año: se vuelven a elegir.
+              setEnrollment((current) => ({ ...current, section_id: "", payment_plan_id: "" }));
+            }}
             className="focus-ring mt-1 block min-h-11 w-28 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums" />
         </label>
       </header>
@@ -88,10 +106,21 @@ export function AdmissionNewPage() {
           disabled={save.isPending} />
       )}
       <SchoolUseFields value={schoolUse} onChange={setSchoolUse} disabled={save.isPending} />
+      <FormSection number="" title="Inscripción y pago de la matrícula"
+        description="Obligatorio: al guardar, el estudiante queda inscrito en la sección, con el plan de pagos asignado y la matrícula cobrada en Contabilidad.">
+        <div className="sm:col-span-2 lg:col-span-3">
+          {options.isLoading && <LoadingState />}
+          {options.error && <ErrorState error={options.error} />}
+          {options.data && (
+            <EnrollmentPaymentFields value={enrollment} onChange={setEnrollment} options={options.data}
+              errors={enrollmentErrors} disabled={save.isPending} />
+          )}
+        </div>
+      </FormSection>
 
-      {Object.keys(errors).length > 0 && (
+      {Object.keys(errors).length + Object.keys(enrollmentErrors).length > 0 && (
         <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          Faltan {Object.keys(errors).length} dato(s) obligatorio(s). Revise los campos marcados en rojo.
+          Faltan {Object.keys(errors).length + Object.keys(enrollmentErrors).length} dato(s) obligatorio(s). Revise los campos marcados en rojo.
         </p>
       )}
       {save.isError && <ErrorState error={save.error} />}
@@ -99,7 +128,7 @@ export function AdmissionNewPage() {
         <button type="button" className="admin-row-action" onClick={() => navigate("/admin/matricula")}>Cancelar</button>
         <button type="submit" disabled={save.isPending}
           className="focus-ring min-h-11 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-          {save.isPending ? "Guardando…" : "Guardar matrícula"}
+          {save.isPending ? "Guardando…" : fee ? `Guardar y cobrar ${money(fee)}` : "Guardar matrícula"}
         </button>
       </div>
     </form>
@@ -139,10 +168,14 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
+  const [enrollment, setEnrollment] = useState<EnrollmentDraft>(emptyEnrollment);
+  const [enrollmentErrors, setEnrollmentErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const editable = application.status !== "rejected";
   const pending = application.status === "pending_review";
+  const options = useEnrollmentOptions(pending ? application.school_year : Number.NaN);
+  const fee = options.data?.plans.find((plan) => plan.id === enrollment.payment_plan_id)?.enrollment_fee;
 
   async function refresh(updated: AdmissionDetail, text: string) {
     client.setQueryData(["admission", activeSchoolId, application.id], updated);
@@ -163,7 +196,7 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
   const approve = useMutation({
     mutationFn: async () => {
       if (dirty) await admissionsApi.update(application.id, form, schoolUse);
-      return admissionsApi.approve(application.id, schoolUse, notes);
+      return admissionsApi.approve(application.id, schoolUse, notes, enrollment);
     },
     onSuccess: (updated) => refresh(updated, "Matrícula aprobada."),
   });
@@ -171,7 +204,24 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
     mutationFn: () => admissionsApi.reject(application.id, notes.trim()),
     onSuccess: (updated) => refresh(updated, "Solicitud rechazada."),
   });
-  const busy = save.isPending || approve.isPending || reject.isPending;
+  // Antes de aprobar se muestra qué registros se crearán en Alumnos y Tutores,
+  // calculado con lo que hay en pantalla. Cualquier cambio a la ficha la descarta.
+  const [preview, setPreview] = useState<ApprovalPreview | null>(null);
+  const previewQuery = useMutation({
+    mutationFn: () => admissionsApi.approvalPreview(application.id, form, schoolUse),
+    onSuccess: (data) => {
+      setPreview(data);
+      requestAnimationFrame(() =>
+        document.getElementById("approval-decision")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
+    },
+  });
+  const addStudent = useMutation({
+    mutationFn: () => admissionsApi.addStudent(application.id),
+    onSuccess: (updated) => refresh(updated, "Alumno y tutor registrados en Alumnos y Tutores."),
+  });
+  const busy =
+    save.isPending || approve.isPending || reject.isPending || addStudent.isPending || previewQuery.isPending;
 
   function checkForm() {
     const found = validateForm(form, catalog);
@@ -217,6 +267,16 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
             Compare los datos con la partida de nacimiento, el DUI del representante y la documentación
             entregada. Puede corregir cualquier dato aquí mismo; los cambios se guardan al aprobar.
           </p>
+          <p className="mt-1">
+            Al aprobar, el estudiante se agrega a Administración &gt; Alumnos con su bachillerato y su
+            diplomado o especialidad, y el representante de la sección 06 a Tutores, vinculado al
+            estudiante (si ya existe, por ejemplo por un hermano, se reutiliza). El número de alumno será el
+            número de expediente de la sección 09 o, si lo deja vacío, {application.school_year}-{folioLabel(application.folio)}.
+          </p>
+          <p className="mt-1">
+            Para aprobar debe registrar el pago de la matrícula{fee ? ` (${money(fee)})` : ""}: el estudiante queda
+            inscrito en la sección que elija, con su plan de pagos y la matrícula cobrada en Contabilidad.
+          </p>
         </div>
       )}
       {application.reviewed_at && (
@@ -231,37 +291,94 @@ function AdmissionReview({ application, catalog }: { application: AdmissionDetai
           {application.review_notes && <p className="mt-1 whitespace-pre-line">Observaciones: {application.review_notes}</p>}
         </div>
       )}
+      {application.status === "approved" && application.records && (
+        <AdmissionRecordsPanel records={application.records} />
+      )}
+      {application.status === "approved" && !(application.student_profile_id && application.guardian_profile_id) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="flex-1">
+            <span className="font-semibold">
+              {application.student_profile_id ? "Falta registrar al representante como tutor." : "Esta matrícula todavía no tiene alumno ni tutor."}
+            </span>{" "}
+            Se aprobó antes de que aprobar los registrara.
+          </p>
+          <button type="button" className="admin-row-action" disabled={busy} onClick={() => addStudent.mutate()}>
+            {addStudent.isPending ? "Agregando…" : application.student_profile_id ? "Agregar tutor" : "Agregar alumno y tutor"}
+          </button>
+        </div>
+      )}
       {message && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
 
       <AdmissionFormFields value={form} errors={errors} catalog={catalog} disabled={!editable || busy}
-        onChange={(next) => { setForm(next); setDirty(true); setMessage(null); }} />
+        onChange={(next) => { setForm(next); setDirty(true); setMessage(null); setPreview(null); }} />
       <SchoolUseFields value={schoolUse} disabled={!editable || busy}
-        onChange={(next) => { setSchoolUse(next); setDirty(true); setMessage(null); }} />
+        onChange={(next) => { setSchoolUse(next); setDirty(true); setMessage(null); setPreview(null); }} />
 
       {pending && (
-        <section className="rounded-2xl border border-brand-100 bg-white p-4 sm:p-6">
+        <section id="approval-decision" className="scroll-mt-4 rounded-2xl border border-brand-100 bg-white p-4 sm:p-6">
           <h2 className="font-display text-lg font-semibold text-brand-900">Decisión</h2>
-          <label className="mt-3 block text-sm font-medium text-slate-800">
-            Observaciones
-            <textarea rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)}
-              className="focus-ring mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <span className="mt-1 block text-xs font-normal text-slate-600">Obligatorias para rechazar: explique el motivo.</span>
-          </label>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <button type="button" className="admin-row-action text-red-700" disabled={busy || !notes.trim()}
-              onClick={() => reject.mutate()}>
-              {reject.isPending ? "Rechazando…" : "Rechazar solicitud"}
-            </button>
-            <button type="button" disabled={busy}
-              onClick={() => { if (checkForm()) approve.mutate(); }}
-              className="focus-ring min-h-11 rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
-              {approve.isPending ? "Aprobando…" : "Aprobar matrícula"}
-            </button>
-          </div>
+          {preview ? (
+            <div className="mt-3">
+              <ApprovalPreviewPanel
+                preview={preview}
+                busy={approve.isPending}
+                confirmLabel={fee ? `Cobrar ${money(fee)} y aprobar` : undefined}
+                onCancel={() => setPreview(null)}
+                onConfirm={() => {
+                  const found = validateEnrollment(enrollment, options.data);
+                  setEnrollmentErrors(found);
+                  if (Object.keys(found).length > 0) return focusFirstError();
+                  approve.mutate();
+                }}
+              >
+                <section aria-labelledby="enrollment-payment" className="space-y-3 rounded-xl border border-brand-100 p-4">
+                  <div>
+                    <h3 id="enrollment-payment" className="font-display text-base font-semibold text-brand-900">
+                      Inscripción y pago de la matrícula
+                    </h3>
+                    <p className="text-sm text-slate-700">
+                      Obligatorio para aprobar. Registre el pago que hizo la familia.
+                    </p>
+                  </div>
+                  {options.isLoading && <LoadingState />}
+                  {options.error && <ErrorState error={options.error} />}
+                  {options.data && (
+                    <EnrollmentPaymentFields value={enrollment} onChange={setEnrollment} options={options.data}
+                      errors={enrollmentErrors} disabled={approve.isPending}
+                      lockedSection={preview.student.current_section_id && preview.student.current_section
+                        ? { id: preview.student.current_section_id, name: preview.student.current_section }
+                        : null} />
+                  )}
+                </section>
+              </ApprovalPreviewPanel>
+            </div>
+          ) : (
+            <>
+              <label className="mt-3 block text-sm font-medium text-slate-800">
+                Observaciones
+                <textarea rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)}
+                  className="focus-ring mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <span className="mt-1 block text-xs font-normal text-slate-600">Obligatorias para rechazar: explique el motivo.</span>
+              </label>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button type="button" className="admin-row-action text-red-700" disabled={busy || !notes.trim()}
+                  onClick={() => reject.mutate()}>
+                  {reject.isPending ? "Rechazando…" : "Rechazar solicitud"}
+                </button>
+                <button type="button" disabled={busy}
+                  onClick={() => { if (checkForm()) previewQuery.mutate(); }}
+                  className="focus-ring min-h-11 rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                  {previewQuery.isPending ? "Preparando vista previa…" : "Revisar y aprobar"}
+                </button>
+              </div>
+            </>
+          )}
         </section>
       )}
 
-      {(save.error || approve.error || reject.error) && <ErrorState error={save.error ?? approve.error ?? reject.error} />}
+      {(save.error || approve.error || reject.error || addStudent.error || previewQuery.error) && (
+        <ErrorState error={save.error ?? approve.error ?? reject.error ?? addStudent.error ?? previewQuery.error} />
+      )}
 
       {editable && dirty && (
         <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 border-t border-brand-100 bg-brand-50/95 px-1 py-3 backdrop-blur">

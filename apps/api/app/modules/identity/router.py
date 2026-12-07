@@ -183,10 +183,29 @@ def disconnect_my_google_calendar(
     calendar_sync_service.disconnect_google_account(db, settings, user.id)
 
 
+def _catalog_names(db: Session, school_id: uuid.UUID):
+    # Import local: admissions.catalog importa identity.service (auditoría).
+    from app.modules.admissions import catalog as admission_catalog
+
+    return admission_catalog.names_by_code(db, school_id)
+
+
 def _student_profile_out(
-    profile: StudentProfile, linked_user_display_name: str | None
+    profile: StudentProfile,
+    linked_user_display_name: str | None,
+    names: tuple[dict, dict] | None = None,
+    db: Session | None = None,
 ) -> StudentProfileOut:
+    if names is None and db is not None and profile.track_code:
+        names = _catalog_names(db, profile.school_id)
+    tracks, programs = names or ({}, {})
+    track_name, option_label = tracks.get(profile.track_code, (profile.track_code, None))
     return StudentProfileOut(
+        track_code=profile.track_code,
+        track_name=track_name,
+        program_code=profile.program_code,
+        program_name=programs.get(profile.program_code, profile.program_code),
+        option_label=option_label,
         id=profile.id,
         student_number=profile.student_number,
         display_name=identity_service.student_display_name(profile, linked_user_display_name),
@@ -204,7 +223,8 @@ def list_students(
     current: CurrentMembership = Depends(require_permission(ENROLLMENT_MANAGE)),
 ) -> list[StudentProfileOut]:
     rows = identity_repo.list_student_profiles(db, current.school_id)
-    return [_student_profile_out(profile, name) for profile, name in rows]
+    names = _catalog_names(db, current.school_id)
+    return [_student_profile_out(profile, name, names) for profile, name in rows]
 
 
 def _linked_user_display_name(db: Session, profile: StudentProfile) -> str | None:
@@ -224,7 +244,7 @@ def create_student(
     profile = identity_service.create_student_profile(
         db, current, payload, request.state.request_id
     )
-    return _student_profile_out(profile, _linked_user_display_name(db, profile))
+    return _student_profile_out(profile, _linked_user_display_name(db, profile), db=db)
 
 
 @router.patch("/students/{student_id}", response_model=StudentProfileOut)
@@ -238,7 +258,7 @@ def update_student(
     profile = identity_service.update_student_profile(
         db, current, student_id, payload, request.state.request_id
     )
-    return _student_profile_out(profile, _linked_user_display_name(db, profile))
+    return _student_profile_out(profile, _linked_user_display_name(db, profile), db=db)
 
 
 @router.post("/students/{student_id}/create-login", response_model=StudentLoginCreateOut)
@@ -257,7 +277,7 @@ def create_student_login(
     )
     user_base = _user_list_item_out(membership, user, payload.username)
     return StudentLoginCreateOut(
-        student=_student_profile_out(profile, user.display_name),
+        student=_student_profile_out(profile, user.display_name, db=db),
         user=UserCreateOut(
             **user_base.model_dump(),
             invitation_sent=invitation_sent,
