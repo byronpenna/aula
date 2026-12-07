@@ -185,6 +185,22 @@ def create_internal(
 ) -> AdmissionApplication:
     """La matrícula interna la llena el personal con acceso al aula: los datos ya se
     verificaron en persona, así que queda aprobada al guardarse."""
+    application = register_internal(db, current, user_id, payload, request_id)
+    db.commit()
+    return application
+
+
+def register_internal(
+    db: Session,
+    current: CurrentMembership,
+    user_id: uuid.UUID,
+    payload: InternalAdmissionCreate,
+    request_id: str | None,
+    *,
+    source_action: str = "admission.create_internal",
+) -> AdmissionApplication:
+    """Igual que create_internal pero sin commit: la carga masiva (bulk.py) registra
+    todas las fichas del archivo en una sola transacción."""
     catalog.validate_academic(db, current.school_id, payload.form.academic)
     file_number = (payload.school_use.file_number or "").strip()
     student = None
@@ -218,7 +234,7 @@ def create_internal(
         reviewed_by_user_id=user_id,
         reviewed_at=now,
     )
-    _audit(db, current, user_id, "admission.create_internal", "admission_application",
+    _audit(db, current, user_id, source_action, "admission_application",
            application.id, {"folio": application.folio}, request_id)
     if student is None and not file_number:
         student = _plan_student(db, current.school_id, application, application.school_use)
@@ -232,7 +248,6 @@ def create_internal(
     enrollment.apply_enrollment(
         db, current, user_id, application, profile, enrollment_plan, request_id
     )
-    db.commit()
     return application
 
 
